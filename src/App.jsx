@@ -94,7 +94,7 @@ export default function App() {
       <div className="flex min-h-screen items-center justify-center bg-[#0F172A] p-4">
         <div className="flex items-center gap-3 rounded-xl border border-[#475569]/60 bg-[#1B2336] px-5 py-4 text-sm text-[#94A3B8]">
           <RefreshCw className="h-4 w-4 animate-spin text-[#22C55E]" />
-          Loading Delta Cloner Console...
+          Loading ReLife Console...
         </div>
       </div>
     );
@@ -116,7 +116,7 @@ export default function App() {
                 <Terminal className="h-5 w-5" />
               </div>
               <div>
-                <h1 className="text-sm font-bold tracking-wide text-[#F8FAFC]">DELTA CLONER HUB</h1>
+                <h1 className="text-sm font-bold tracking-wide text-[#F8FAFC]">RELIFE HUB</h1>
                 <p className="text-[11px] text-[#94A3B8]">Hardware-Locked License Console</p>
               </div>
             </div>
@@ -165,7 +165,7 @@ export default function App() {
               Sign in with Discord to Claim Your License Key
             </h2>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#94A3B8]">
-              On your very first Discord login, this dashboard automatically creates your personal Delta Cloner license
+              On your very first Discord login, this dashboard automatically creates your personal ReLife license
               key. Your first device activation permanently binds the key using Android Keystore + Widevine DRM + CPU
               hardware attestation so HWID changers cannot bypass or share it.
             </p>
@@ -184,7 +184,7 @@ export default function App() {
                   className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#475569] bg-[#0F172A] px-5 py-3 text-sm font-semibold text-[#F8FAFC] transition hover:border-[#22C55E]"
                 >
                   <Download className="h-4 w-4 text-[#22C55E]" />
-                  Download Delta Cloner APK
+                  Download ReLife APK
                 </a>
               )}
             </div>
@@ -226,7 +226,7 @@ export default function App() {
               <Terminal className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-sm font-bold tracking-wide">DELTA CLONER HUB</h1>
+              <h1 className="text-sm font-bold tracking-wide">RELIFE HUB</h1>
               <p className="text-[11px] text-[#94A3B8]">Strict 1-HWID License Console</p>
             </div>
           </div>
@@ -381,7 +381,7 @@ export default function App() {
                       </div>
                     ) : (
                       <div className="mt-2 text-xs leading-relaxed text-sky-300">
-                        Not bound yet. Paste your key into Delta Cloner on your target phone — it will permanently lock
+                        Not bound yet. Paste your key into ReLife on your target phone — it will permanently lock
                         to that 1 physical HWID.
                       </div>
                     )}
@@ -417,7 +417,7 @@ export default function App() {
                   Discord Webhook Sync (Optional)
                 </h3>
                 <p className="mt-1 text-xs text-[#94A3B8]">
-                  Attach your personal Discord Webhook URL for status &amp; alerts inside Delta Cloner.
+                  Attach your personal Discord Webhook URL for status &amp; alerts inside ReLife.
                 </p>
                 <div className="mt-3 flex flex-col gap-2 sm:flex-row">
                   <input
@@ -445,9 +445,9 @@ export default function App() {
                   App Download &amp; Setup
                 </h3>
                 <ol className="mt-3 space-y-2.5 text-xs leading-relaxed text-[#94A3B8]">
-                  <li>1. Download and install the Delta Cloner APK below.</li>
+                  <li>1. Download and install the ReLife APK below.</li>
                   <li>2. Copy your Discord-linked license key above.</li>
-                  <li>3. Open Delta Cloner and paste your key on the lock screen.</li>
+                  <li>3. Open ReLife and paste your key on the lock screen.</li>
                   <li>4. Keep Automatic Date &amp; Time enabled and do not run HWID spoofing apps.</li>
                 </ol>
                 {config.clonerApkUrl && (
@@ -456,7 +456,7 @@ export default function App() {
                     className="mt-4 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#22C55E] px-4 py-2.5 text-xs font-bold text-[#0F172A] transition hover:opacity-90"
                   >
                     <Download className="h-4 w-4" />
-                    Download DeltaCloner.apk
+                    Download ReLife APK
                   </a>
                 )}
               </div>
