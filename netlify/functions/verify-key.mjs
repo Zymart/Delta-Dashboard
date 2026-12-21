@@ -20,6 +20,7 @@ export default async (req) => {
     body,
     privateKeyRaw,
     deltaDriveUrl: config.deltaDriveUrl || '',
+    globalConfig: config,
   });
 
   return json(payload, statusCode);

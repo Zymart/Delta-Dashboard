@@ -120,11 +120,16 @@ export default async (req) => {
       return json({ ok: true });
     }
 
-    if (action === 'updateConfig') {
+    if (action === 'updateConfig' || action === 'pushUpdateAll') {
       const next = await saveGlobalConfig(store, {
         deltaDriveUrl: typeof body.deltaDriveUrl === 'string' ? body.deltaDriveUrl.trim() : undefined,
         clonerApkUrl: typeof body.clonerApkUrl === 'string' ? body.clonerApkUrl.trim() : undefined,
         announcement: typeof body.announcement === 'string' ? body.announcement.trim() : undefined,
+        latestAppVersion: typeof body.latestAppVersion === 'string' ? body.latestAppVersion.trim() : undefined,
+        minAppVersion: typeof body.minAppVersion === 'string' ? body.minAppVersion.trim() : undefined,
+        updateNotes: typeof body.updateNotes === 'string' ? body.updateNotes.trim() : undefined,
+        forceUpdate: typeof body.forceUpdate === 'boolean' ? body.forceUpdate : undefined,
+        bumpEpoch: action === 'pushUpdateAll' || body.bumpEpoch === true,
       });
       return json({ ok: true, config: next });
     }

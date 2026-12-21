@@ -12,6 +12,7 @@ export async function verifyLicenseActivation({
   body,
   privateKeyRaw = '',
   deltaDriveUrl = '',
+  globalConfig = null,
   nowMs = Date.now(),
 }) {
   const key = String(body?.key || '').trim().toUpperCase();
@@ -186,7 +187,17 @@ export async function verifyLicenseActivation({
     boundAt: record.hwidBinding.boundAt,
     expiresAt: record.expiresAt || '',
     webhookUrl: record.webhookUrl || '',
-    deltaDriveUrl: deltaDriveUrl || '',
+    deltaDriveUrl: deltaDriveUrl || globalConfig?.deltaDriveUrl || '',
+    appUpdate: globalConfig
+      ? {
+          latestAppVersion: globalConfig.latestAppVersion || '',
+          minAppVersion: globalConfig.minAppVersion || '',
+          forceUpdate: Boolean(globalConfig.forceUpdate),
+          updateNotes: globalConfig.updateNotes || '',
+          clonerApkUrl: globalConfig.clonerApkUrl || '',
+          updateEpoch: Number(globalConfig.updateEpoch || 0),
+        }
+      : null,
     serverTime: nowMs,
     nonce,
     hardwareHash,

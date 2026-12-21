@@ -78,15 +78,26 @@ export async function getGlobalConfig(store) {
       process.env.CLONER_APK_DOWNLOAD_URL ||
       'https://github.com/Zymart/Rejoiner-App/releases/download/latest/DeltaCloner.apk',
     announcement: stored.announcement || '',
+    latestAppVersion: stored.latestAppVersion || '',
+    minAppVersion: stored.minAppVersion || '',
+    forceUpdate: Boolean(stored.forceUpdate),
+    updateNotes: stored.updateNotes || '',
+    updateEpoch: Number(stored.updateEpoch || 0),
     updatedAt: stored.updatedAt || null,
   };
 }
 
 export async function saveGlobalConfig(store, patch) {
   const cur = await getGlobalConfig(store);
+  const cleanPatch = Object.fromEntries(
+    Object.entries(patch || {}).filter(([, val]) => val !== undefined)
+  );
+  const bumpEpoch = Boolean(cleanPatch.bumpEpoch);
+  delete cleanPatch.bumpEpoch;
   const next = {
     ...cur,
-    ...patch,
+    ...cleanPatch,
+    updateEpoch: bumpEpoch ? (Number(cur.updateEpoch || 0) + 1) : Number(cleanPatch.updateEpoch ?? cur.updateEpoch ?? 0),
     updatedAt: new Date().toISOString(),
   };
   await store.setJson('meta/global_config', next);

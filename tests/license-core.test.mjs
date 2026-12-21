@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { createMemoryStore, ensureDiscordUserKey } from '../netlify/functions/lib/store.mjs';
+import { createMemoryStore, ensureDiscordUserKey, saveGlobalConfig } from '../netlify/functions/lib/store.mjs';
 import { verifyLicenseActivation } from '../netlify/functions/lib/license-core.mjs';
 
 function makeDeviceKeypair() {
@@ -128,10 +128,20 @@ test('Strict 1-HWID binds first device, rejects 2nd device, and blocks HWID chan
     ...baseFp,
     keystorePubKey: dev1Reinstalled.publicKey.toString('base64'),
   };
+  const globalCfg = await saveGlobalConfig(store, {
+    deltaDriveUrl: 'https://drive.google.com/drive/folders/test-folder',
+    latestAppVersion: '1.0.2',
+    forceUpdate: true,
+    updateNotes: 'OTA test',
+    bumpEpoch: true,
+  });
+  assert.equal(globalCfg.updateEpoch, 1);
+
   const resReinstall = await verifyLicenseActivation({
     store,
     privateKeyRaw: srvPrivB64,
-    deltaDriveUrl: 'https://drive.google.com/drive/folders/test-folder',
+    deltaDriveUrl: globalCfg.deltaDriveUrl,
+    globalConfig: globalCfg,
     nowMs: now + 7000,
     body: {
       key: record.key,
@@ -151,6 +161,9 @@ test('Strict 1-HWID binds first device, rejects 2nd device, and blocks HWID chan
   assert.equal(resReinstall.statusCode, 200);
   assert.equal(resReinstall.payload.valid, true);
   assert.equal(resReinstall.payload.deltaDriveUrl, 'https://drive.google.com/drive/folders/test-folder');
+  assert.equal(resReinstall.payload.appUpdate.latestAppVersion, '1.0.2');
+  assert.equal(resReinstall.payload.appUpdate.updateEpoch, 1);
+  assert.equal(resReinstall.payload.appUpdate.forceUpdate, true);
 
   // 3) Same device tries running HWID changer (mutating androidId while widevine matches) -> BLOCKED!
   const spoofFp = {
