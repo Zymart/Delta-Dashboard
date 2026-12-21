@@ -10,6 +10,18 @@ import {
 import { sanitizeKeyForClient } from './lib/license-core.mjs';
 import { json, readSessionFromRequest } from './lib/http.mjs';
 
+function compareSemver(a, b) {
+  const pa = String(a || '').match(/\d+/g)?.map(Number) || [];
+  const pb = String(b || '').match(/\d+/g)?.map(Number) || [];
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const x = pa[i] || 0;
+    const y = pb[i] || 0;
+    if (x !== y) return x - y;
+  }
+  return 0;
+}
+
 function isAuthorizedAdmin(req) {
   const session = readSessionFromRequest(req);
   if (session?.isOwner) return true;
@@ -123,11 +135,18 @@ export default async (req) => {
     }
 
     if (action === 'updateConfig' || action === 'pushUpdateAll') {
+      let requestedVer = typeof body.latestAppVersion === 'string' ? body.latestAppVersion.trim() : undefined;
+      if (action === 'pushUpdateAll') {
+        const ghVer = await fetchGithubLatestAppVersion();
+        if (ghVer && (!requestedVer || compareSemver(ghVer, requestedVer) > 0)) {
+          requestedVer = ghVer;
+        }
+      }
       const next = await saveGlobalConfig(store, {
         deltaDriveUrl: typeof body.deltaDriveUrl === 'string' ? body.deltaDriveUrl.trim() : undefined,
         clonerApkUrl: typeof body.clonerApkUrl === 'string' ? body.clonerApkUrl.trim() : undefined,
         announcement: typeof body.announcement === 'string' ? body.announcement.trim() : undefined,
-        latestAppVersion: typeof body.latestAppVersion === 'string' ? body.latestAppVersion.trim() : undefined,
+        latestAppVersion: requestedVer,
         minAppVersion: typeof body.minAppVersion === 'string' ? body.minAppVersion.trim() : undefined,
         updateNotes: typeof body.updateNotes === 'string' ? body.updateNotes.trim() : undefined,
         forceUpdate: typeof body.forceUpdate === 'boolean' ? body.forceUpdate : undefined,
