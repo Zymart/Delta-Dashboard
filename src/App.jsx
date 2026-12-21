@@ -16,10 +16,12 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import AdminPanel from './components/AdminPanel.jsx';
+import SplashScreen from './components/SplashScreen.jsx';
 
 export default function App() {
   const [state, setState] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [showSplash, setShowSplash] = useState(true);
   const [tab, setTab] = useState('license');
   const [showKey, setShowKey] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -88,9 +90,18 @@ export default function App() {
     fetchSession();
   }
 
+  if (showSplash) {
+    return (
+      <SplashScreen
+        dataReady={!loading}
+        onDone={() => setShowSplash(false)}
+      />
+    );
+  }
+
   if (loading && !state) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0F172A] p-4">
+      <div className="flex min-h-screen items-center justify-center bg-black p-4">
         <div className="flex items-center gap-3 rounded-xl border border-[#475569]/60 bg-[#1B2336] px-5 py-4 text-sm text-[#94A3B8]">
           <RefreshCw className="h-4 w-4 animate-spin text-[#22C55E]" />
           Loading ReLife Console...
