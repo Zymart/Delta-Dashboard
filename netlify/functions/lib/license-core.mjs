@@ -1,0 +1,215 @@
+import { verifyClientKeystoreSignature, signServerResponse } from './crypto.mjs';
+
+const BLOCKED_TAMPER_FLAGS = new Set([
+  'hwid_changer_app',
+  'id_hook_detected',
+  'xposed_spoof',
+  'keystore_spoof',
+]);
+
+export async function verifyLicenseActivation({
+  store,
+  body,
+  privateKeyRaw = '',
+  nowMs = Date.now(),
+}) {
+  const key = String(body?.key || '').trim().toUpperCase();
+  const nonce = String(body?.nonce || '').trim();
+  const timestamp = Number(body?.timestamp || 0);
+  const fp = body?.fingerprint || {};
+  const hardwareHash = String(fp.hardwareHash || '').trim();
+  const widevineId = String(fp.widevineId || '').trim();
+  const keystorePubKey = String(fp.keystorePubKey || '').trim();
+  const androidId = String(fp.androidId || '').trim();
+  const deviceLabel = String(fp.deviceLabel || 'Android Device').trim().slice(0, 80);
+  const signature = String(fp.signature || '').trim();
+  const tamperFlags = Array.isArray(fp.tamperFlags) ? fp.tamperFlags.map(String) : [];
+
+  const fail = (statusCode, code, message, extra = {}) => ({
+    statusCode,
+    payload: {
+      valid: false,
+      code,
+      message,
+      serverTime: nowMs,
+      nonce,
+      ...extra,
+    },
+  });
+
+  if (!key || !nonce || !hardwareHash || !keystorePubKey || !signature) {
+    return fail(400, 'INVALID_REQUEST', 'Missing hardware attestation fields.');
+  }
+
+  if (!Number.isFinite(timestamp) || Math.abs(nowMs - timestamp) > 5 * 60 * 1000) {
+    return fail(403, 'CLOCK_SKEW', 'Device clock skew too large. Enable Automatic Date & Time.');
+  }
+
+  const record = await store.getJson(`keys/${key}`);
+  if (!record) {
+    return fail(404, 'KEY_NOT_FOUND', 'License key does not exist.');
+  }
+
+  if (record.status === 'banned') {
+    return fail(403, 'KEY_BANNED', 'This license key has been revoked by the owner.');
+  }
+
+  if (record.expiresAt && new Date(record.expiresAt).getTime() < nowMs) {
+    return fail(403, 'KEY_EXPIRED', 'This license key has expired.');
+  }
+
+  const sigValid = verifyClientKeystoreSignature({
+    key,
+    nonce,
+    timestamp,
+    hardwareHash,
+    widevineId,
+    androidId,
+    keystorePubKey,
+    signature,
+  });
+
+  if (!sigValid) {
+    record.spoofAttempts = (record.spoofAttempts || 0) + 1;
+    record.lastSpoofReason = 'INVALID_KEYSTORE_ATTESTATION';
+    record.lastSpoofAt = new Date(nowMs).toISOString();
+    await store.setJson(`keys/${key}`, record);
+    return fail(403, 'INVALID_SIGNATURE', 'Hardware keystore signature failed verification.');
+  }
+
+  const activeSpoofFlag = tamperFlags.find((f) => BLOCKED_TAMPER_FLAGS.has(f));
+  if (activeSpoofFlag) {
+    record.spoofAttempts = (record.spoofAttempts || 0) + 1;
+    record.lastSpoofReason = `TAMPER:${activeSpoofFlag}`;
+    record.lastSpoofAt = new Date(nowMs).toISOString();
+    await store.setJson(`keys/${key}`, record);
+    return fail(
+      403,
+      'HWID_CHANGER_DETECTED',
+      `Device spoofing/HWID changer detected (${activeSpoofFlag}). Access denied.`
+    );
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  const binding = record.hwidBinding;
+
+  if (!binding) {
+    record.hwidBinding = {
+      hardwareHash,
+      widevineId,
+      keystorePubKey,
+      androidId,
+      deviceLabel,
+      boundAt: nowIso,
+    };
+  } else {
+    if (binding.keystorePubKey !== keystorePubKey) {
+      record.spoofAttempts = (record.spoofAttempts || 0) + 1;
+      record.lastSpoofReason = `DEVICE_MISMATCH_KEYSTORE (${deviceLabel})`;
+      record.lastSpoofAt = nowIso;
+      await store.setJson(`keys/${key}`, record);
+      return fail(
+        403,
+        'HWID_LOCKED_OTHER_DEVICE',
+        `Strictly locked to 1 device (${binding.deviceLabel}). Another device or cleared keystore cannot bypass.`
+      );
+    }
+
+    if (binding.widevineId && widevineId && binding.widevineId !== widevineId) {
+      record.spoofAttempts = (record.spoofAttempts || 0) + 1;
+      record.lastSpoofReason = 'WIDEVINE_DRM_MISMATCH';
+      record.lastSpoofAt = nowIso;
+      await store.setJson(`keys/${key}`, record);
+      return fail(
+        403,
+        'HWID_LOCKED_DRM_MISMATCH',
+        'Hardware DRM ID mismatch. Strictly locked to 1 physical device.'
+      );
+    }
+
+    if (binding.hardwareHash !== hardwareHash) {
+      record.spoofAttempts = (record.spoofAttempts || 0) + 1;
+      record.lastSpoofReason = 'HARDWARE_PROFILE_MISMATCH';
+      record.lastSpoofAt = nowIso;
+      await store.setJson(`keys/${key}`, record);
+      return fail(
+        403,
+        'HWID_MISMATCH_HARDWARE',
+        'Hardware profile changed (HWID changer detected). Locked to original device.'
+      );
+    }
+
+    // Even if Widevine & Keystore match, if ANDROID_ID was mutated via HWID Changer, reject & flag!
+    if (binding.androidId && androidId && binding.androidId !== androidId) {
+      record.spoofAttempts = (record.spoofAttempts || 0) + 1;
+      record.lastSpoofReason = 'ANDROID_ID_SPOOFED';
+      record.lastSpoofAt = nowIso;
+      await store.setJson(`keys/${key}`, record);
+      return fail(
+        403,
+        'HWID_SPOOF_DETECTED',
+        'Android ID mutation detected (HWID changer bypass blocked).'
+      );
+    }
+  }
+
+  record.lastSeenAt = nowIso;
+  if (body?.telemetry && typeof body.telemetry === 'object') {
+    record.telemetry = {
+      cloneCount: Number(body.telemetry.cloneCount || 0),
+      appVersion: String(body.telemetry.appVersion || '').slice(0, 32),
+      deviceModel: deviceLabel,
+      updatedAt: nowIso,
+    };
+  }
+  await store.setJson(`keys/${key}`, record);
+
+  const responsePayload = {
+    valid: true,
+    code: 'OK',
+    message: binding ? 'Device verified (1-HWID lock active).' : 'Device bound strictly to this 1 HWID.',
+    key: record.key,
+    tier: record.tier || 'starter',
+    maxClones: Number(record.maxClones || 4),
+    strictOneHwid: true,
+    boundDeviceLabel: record.hwidBinding.deviceLabel,
+    boundAt: record.hwidBinding.boundAt,
+    expiresAt: record.expiresAt || '',
+    webhookUrl: record.webhookUrl || '',
+    serverTime: nowMs,
+    nonce,
+    hardwareHash,
+  };
+
+  responsePayload.sig = signServerResponse(responsePayload, privateKeyRaw);
+  return { statusCode: 200, payload: responsePayload };
+}
+
+export function sanitizeKeyForClient(rec) {
+  if (!rec) return null;
+  return {
+    key: rec.key,
+    ownerDiscordId: rec.ownerDiscordId,
+    ownerUsername: rec.ownerUsername,
+    ownerGlobalName: rec.ownerGlobalName,
+    ownerAvatar: rec.ownerAvatar,
+    tier: rec.tier,
+    maxClones: rec.maxClones,
+    strictOneHwid: Boolean(rec.strictOneHwid),
+    status: rec.status,
+    expiresAt: rec.expiresAt,
+    createdAt: rec.createdAt,
+    lastSeenAt: rec.lastSeenAt,
+    hwidBound: Boolean(rec.hwidBinding),
+    boundDeviceLabel: rec.hwidBinding?.deviceLabel || '',
+    boundAt: rec.hwidBinding?.boundAt || null,
+    hwidPreview: rec.hwidBinding?.hardwareHash
+      ? `${rec.hwidBinding.hardwareHash.slice(0, 10)}...${rec.hwidBinding.hardwareHash.slice(-6)}`
+      : '',
+    spoofAttempts: rec.spoofAttempts || 0,
+    lastSpoofReason: rec.lastSpoofReason || '',
+    lastSpoofAt: rec.lastSpoofAt || null,
+    telemetry: rec.telemetry || null,
+    webhookUrl: rec.webhookUrl || '',
+  };
+}
