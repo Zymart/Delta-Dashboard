@@ -14,6 +14,10 @@ import {
   ShieldAlert,
   Crown,
   RefreshCw,
+  ArrowUpRight,
+  Cpu,
+  Zap,
+  CheckCircle2,
 } from 'lucide-react';
 import AdminPanel from './components/AdminPanel.jsx';
 import SplashScreen from './components/SplashScreen.jsx';
@@ -38,7 +42,7 @@ export default function App() {
       setState(data);
       setWebhookInput(data.license?.webhookUrl || '');
     } catch {
-      setBannerErr('Unable to reach Netlify License API.');
+      setBannerErr('Unable to reach ReLife License API.');
     } finally {
       setLoading(false);
     }
@@ -91,18 +95,13 @@ export default function App() {
   }
 
   if (showSplash) {
-    return (
-      <SplashScreen
-        dataReady={!loading}
-        onDone={() => setShowSplash(false)}
-      />
-    );
+    return <SplashScreen dataReady={!loading} onDone={() => setShowSplash(false)} />;
   }
 
   if (loading && !state) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-black p-4">
-        <div className="flex items-center gap-3 rounded-xl border border-[#475569]/60 bg-[#1B2336] px-5 py-4 text-sm text-[#94A3B8]">
+      <div className="relife-canvas flex min-h-screen items-center justify-center p-4">
+        <div className="relife-card flex items-center gap-3 rounded-2xl px-6 py-4 text-sm text-[#94A3B8]">
           <RefreshCw className="h-4 w-4 animate-spin text-[#22C55E]" />
           Loading ReLife Console...
         </div>
@@ -115,27 +114,35 @@ export default function App() {
   const user = state?.user;
   const config = state?.config || {};
   const isOwner = Boolean(state?.isOwner);
+  const appVersion = config.latestAppVersion || '';
 
   if (!authenticated) {
     return (
-      <div className="min-h-screen bg-[#0F172A] text-[#F8FAFC]">
-        <header className="border-b border-[#475569]/50 bg-[#1B2336]/80 backdrop-blur">
-          <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3.5">
-            <div className="flex items-center gap-2.5">
+      <div className="relife-canvas min-h-screen text-[#F8FAFC]">
+        <header className="glass-header sticky top-0 z-30">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+            <div className="flex items-center gap-3">
               <img
                 src="/relife-logo.png"
                 alt="ReLife"
-                className="h-9 w-9 rounded-lg border border-[#475569]/70 object-cover"
+                className="h-9 w-9 rounded-xl border border-white/15 bg-black object-cover"
               />
               <div>
-                <h1 className="text-sm font-bold tracking-wide text-[#F8FAFC]">RELIFE HUB</h1>
-                <p className="text-[11px] text-[#94A3B8]">Hardware-Locked License Console</p>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-sm font-bold tracking-[0.12em] text-white">RELIFE</h1>
+                  {appVersion && (
+                    <span className="whitespace-nowrap rounded-full border border-[#22C55E]/35 bg-[#22C55E]/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#86EFAC]">
+                      v{appVersion}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-[#94A3B8]">Android Cloner &amp; Auto-Rejoiner</p>
               </div>
             </div>
             {config.clonerApkUrl && (
               <a
                 href={config.clonerApkUrl}
-                className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#475569] bg-[#272F42] px-3 py-1.5 text-xs font-semibold text-[#F8FAFC] transition hover:border-[#22C55E]"
+                className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs font-semibold text-white transition hover:border-[#22C55E]/60 hover:bg-[#22C55E]/10"
               >
                 <Download className="h-3.5 w-3.5 text-[#22C55E]" />
                 Download APK
@@ -144,81 +151,131 @@ export default function App() {
           </div>
         </header>
 
-        <main className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-12">
+        <main className="mx-auto flex max-w-6xl flex-col gap-10 px-4 py-12 sm:px-6 sm:py-16">
           {bannerErr && (
-            <div className="rounded-xl border border-[#EF4444]/60 bg-[#EF4444]/10 px-4 py-3 text-sm text-[#FCA5A5]">
+            <div className="rounded-xl border border-[#EF4444]/50 bg-[#EF4444]/10 px-4 py-3 text-sm text-[#FCA5A5]">
               {bannerErr}
             </div>
           )}
 
           {state?.oauthConfigured === false && (
-            <div className="rounded-xl border border-amber-400/50 bg-amber-500/10 p-4 text-sm text-amber-200">
+            <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-4 text-sm text-amber-200">
               <strong>Setup needed on Netlify:</strong> Add <code className="font-mono">DISCORD_CLIENT_ID</code>,{' '}
               <code className="font-mono">DISCORD_CLIENT_SECRET</code>,{' '}
               <code className="font-mono">OWNER_DISCORD_IDS</code>, and{' '}
-              <code className="font-mono">LICENSE_PRIVATE_KEY</code> in Netlify Site Environment Variables, with redirect URI{' '}
-              <code className="font-mono">{window.location.origin}/api/auth-callback</code>.
+              <code className="font-mono">LICENSE_PRIVATE_KEY</code> in Netlify Site Environment Variables.
             </div>
           )}
 
-          <div className="rounded-2xl border border-[#475569]/60 bg-[#1B2336] p-6 sm:p-8">
-            <div className="mb-4 flex flex-wrap gap-2">
-              <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#22C55E]/40 bg-[#22C55E]/10 px-3 py-1 text-xs font-semibold text-[#86EFAC]">
-                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                Instant Auto-Key on First Login
-              </span>
-              <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#475569] bg-[#272F42] px-3 py-1 text-xs font-medium text-[#94A3B8]">
-                <Lock className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-                Strictly 1-HWID Hardware Lock
-              </span>
-            </div>
+          <section className="grid items-center gap-8 lg:grid-cols-12">
+            <div className="space-y-6 lg:col-span-7">
+              <div className="flex flex-wrap gap-2">
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#22C55E]/35 bg-[#22C55E]/10 px-3 py-1 text-xs font-medium text-[#86EFAC]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" />
+                  Instant Discord Auto-Key
+                </span>
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-white/12 bg-white/[0.04] px-3 py-1 text-xs font-medium text-[#CBD5E1]">
+                  <Lock className="h-3 w-3 text-[#94A3B8]" />
+                  Strict 1-HWID Lock
+                </span>
+              </div>
 
-            <h2 className="text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl">
-              Sign in with Discord to Claim Your License Key
-            </h2>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#94A3B8]">
-              On your very first Discord login, this dashboard automatically creates your personal ReLife license
-              key. Your first device activation permanently binds the key using Android Keystore + Widevine DRM + CPU
-              hardware attestation so HWID changers cannot bypass or share it.
-            </p>
+              <div className="space-y-3">
+                <h2 className="text-3xl font-bold leading-[1.12] tracking-tight text-white sm:text-5xl">
+                  Keep every clone online.
+                  <span className="block text-[#94A3B8]">Locked to your device.</span>
+                </h2>
+                <p className="max-w-xl text-sm leading-relaxed text-[#94A3B8] sm:text-base">
+                  Sign in with Discord to receive your personal ReLife license key instantly. Clone up to 9 Roblox
+                  instances, auto-rejoin crashes and freezes, and push silent in-place updates directly from Google Drive.
+                </p>
+              </div>
 
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              <a
-                href="/api/auth-discord"
-                className="inline-flex cursor-pointer items-center gap-2.5 rounded-xl bg-[#22C55E] px-6 py-3 text-sm font-bold text-[#0F172A] shadow-lg transition hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-white"
-              >
-                <KeyRound className="h-4 w-4" />
-                Login with Discord &amp; Get Key
-              </a>
-              {config.clonerApkUrl && (
+              <div className="flex flex-wrap items-center gap-3 pt-1">
                 <a
-                  href={config.clonerApkUrl}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#475569] bg-[#0F172A] px-5 py-3 text-sm font-semibold text-[#F8FAFC] transition hover:border-[#22C55E]"
+                  href="/api/auth-discord"
+                  className="inline-flex cursor-pointer items-center gap-2.5 rounded-xl bg-[#22C55E] px-6 py-3.5 text-sm font-bold text-[#04060A] shadow-[0_0_32px_rgba(34,197,94,0.28)] transition hover:bg-[#16A34A] focus:outline-none focus:ring-2 focus:ring-white"
                 >
-                  <Download className="h-4 w-4 text-[#22C55E]" />
-                  Download ReLife APK
+                  <DiscordIcon className="h-4 w-4" />
+                  Continue with Discord
+                  <ArrowUpRight className="h-4 w-4" />
                 </a>
-              )}
+                {config.clonerApkUrl && (
+                  <a
+                    href={config.clonerApkUrl}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-white/15 bg-white/[0.03] px-5 py-3.5 text-sm font-semibold text-white transition hover:border-white/35 hover:bg-white/[0.06]"
+                  >
+                    <Download className="h-4 w-4 text-[#22C55E]" />
+                    Download APK{appVersion ? ` • v${appVersion}` : ''}
+                  </a>
+                )}
+              </div>
             </div>
-          </div>
 
-          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="lg:col-span-5">
+              <div className="relife-card overflow-hidden rounded-2xl p-5 sm:p-6">
+                <div className="flex items-center justify-between border-b border-white/10 pb-3.5">
+                  <div className="flex items-center gap-2.5">
+                    <img src="/relife-logo.png" alt="" className="h-7 w-7 rounded-lg border border-white/15" />
+                    <div>
+                      <div className="font-mono text-xs font-bold tracking-wider text-white">LICENSE VAULT</div>
+                      <div className="text-[10.5px] text-[#64748B]">Preview • Hardware Attested</div>
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#22C55E]/15 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#86EFAC]">
+                    <ShieldCheck className="h-3 w-3" />
+                    ACTIVE
+                  </span>
+                </div>
+
+                <div className="mt-4 space-y-3">
+                  <div className="relife-subcard rounded-xl p-3.5">
+                    <div className="text-[10.5px] font-medium uppercase tracking-wider text-[#64748B]">
+                      Auto-Issued Key
+                    </div>
+                    <div className="mt-1.5 font-mono text-base font-bold tracking-wider text-[#22C55E]">
+                      DC-9F4A-2C8E-7B10
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <MiniSpec icon={<Cpu className="h-3.5 w-3.5 text-[#86EFAC]" />} label="Binding" value="1 HWID Only" />
+                    <MiniSpec icon={<Zap className="h-3.5 w-3.5 text-sky-400" />} label="Updates" value="Silent OTA" />
+                  </div>
+
+                  <div className="relife-subcard flex items-center justify-between rounded-xl px-3.5 py-2.5 text-xs">
+                    <span className="text-[#94A3B8]">Anti-HWID-Changer Guard</span>
+                    <span className="font-mono font-semibold text-white">ENABLED</span>
+                  </div>
+                  <div className="relife-subcard flex items-center justify-between rounded-xl px-3.5 py-2.5 text-xs">
+                    <span className="text-[#94A3B8]">In-Place Clone Updater</span>
+                    <span className="font-mono font-semibold text-[#86EFAC]">NO DATA LOSS</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="grid gap-4 sm:grid-cols-3">
             <FeatureBox
+              step="01"
               icon={<KeyRound className="h-5 w-5 text-[#22C55E]" />}
-              title="1. Auto-Issued Key"
-              desc="No waiting — logging in with Discord provisions your DC-XXXX key immediately."
+              title="Instant Auto-Issued Key"
+              desc="No waiting or tickets. Your first Discord login provisions a personal DC-XXXX key immediately."
             />
             <FeatureBox
+              step="02"
               icon={<Lock className="h-5 w-5 text-sky-400" />}
-              title="2. Strict 1 HWID Only"
-              desc="Keystore ECDSA + Widevine DRM + hardware hashes lock strictly to 1 device."
+              title="Strict 1-HWID Hardware Lock"
+              desc="Android Keystore ECDSA + Widevine DRM + CPU profile hashes permanently tie each key to 1 physical device."
             />
             <FeatureBox
+              step="03"
               icon={<ShieldAlert className="h-5 w-5 text-amber-400" />}
-              title="3. Anti-HWID Changer"
-              desc="Mutating Android ID or running spoofing tools immediately blocks & flags the session."
+              title="Anti-Spoof & Silent Updates"
+              desc="Blocks HWID changers automatically while pushing seamless rooted updates straight to your clones."
             />
-          </div>
+          </section>
         </main>
       </div>
     );
@@ -230,30 +287,37 @@ export default function App() {
       : null;
 
   return (
-    <div className="min-h-screen bg-[#0F172A] text-[#F8FAFC]">
-      <header className="border-b border-[#475569]/50 bg-[#1B2336]/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-2.5">
+    <div className="relife-canvas min-h-screen text-[#F8FAFC]">
+      <header className="glass-header sticky top-0 z-30">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-3">
             <img
               src="/relife-logo.png"
               alt="ReLife"
-              className="h-9 w-9 rounded-lg border border-[#475569]/70 object-cover"
+              className="h-9 w-9 rounded-xl border border-white/15 bg-black object-cover"
             />
             <div>
-              <h1 className="text-sm font-bold tracking-wide">RELIFE HUB</h1>
-              <p className="text-[11px] text-[#94A3B8]">Strict 1-HWID License Console</p>
+              <div className="flex items-center gap-2">
+                <h1 className="text-sm font-bold tracking-[0.12em] text-white">RELIFE</h1>
+                {appVersion && (
+                  <span className="whitespace-nowrap rounded-full border border-white/12 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#CBD5E1]">
+                    v{appVersion}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-[#94A3B8]">Client License Console</p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {isOwner && (
-              <div className="flex rounded-lg border border-[#475569] bg-[#0F172A] p-0.5">
+              <div className="flex rounded-xl border border-white/10 bg-black/70 p-0.5">
                 <button
                   type="button"
                   onClick={() => setTab('license')}
                   aria-pressed={tab === 'license'}
-                  className={`cursor-pointer rounded-md px-3 py-1 text-xs font-semibold transition ${
-                    tab === 'license' ? 'bg-[#22C55E] text-[#0F172A]' : 'text-[#94A3B8] hover:text-[#F8FAFC]'
+                  className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    tab === 'license' ? 'bg-[#22C55E] text-[#04060A]' : 'text-[#94A3B8] hover:text-white'
                   }`}
                 >
                   My Key
@@ -262,8 +326,8 @@ export default function App() {
                   type="button"
                   onClick={() => setTab('admin')}
                   aria-pressed={tab === 'admin'}
-                  className={`flex cursor-pointer items-center gap-1 rounded-md px-3 py-1 text-xs font-semibold transition ${
-                    tab === 'admin' ? 'bg-[#22C55E] text-[#0F172A]' : 'text-[#94A3B8] hover:text-[#F8FAFC]'
+                  className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    tab === 'admin' ? 'bg-[#22C55E] text-[#04060A]' : 'text-[#94A3B8] hover:text-white'
                   }`}
                 >
                   <Crown className="h-3.5 w-3.5" />
@@ -272,17 +336,17 @@ export default function App() {
               </div>
             )}
 
-            <div className="flex items-center gap-2 rounded-lg border border-[#475569]/60 bg-[#0F172A] px-2.5 py-1.5">
+            <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5">
               {avatarUrl ? (
                 <img src={avatarUrl} alt="" className="h-5 w-5 rounded-full object-cover" />
               ) : (
-                <div className="h-5 w-5 rounded-full bg-[#272F42]" />
+                <div className="h-5 w-5 rounded-full bg-white/10" />
               )}
-              <span className="max-w-[140px] truncate text-xs font-medium text-[#F8FAFC]">
+              <span className="max-w-[140px] truncate text-xs font-medium text-white">
                 {user?.globalName || user?.username}
               </span>
               {isOwner && (
-                <span className="whitespace-nowrap rounded bg-[#22C55E]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#86EFAC]">
+                <span className="whitespace-nowrap rounded-md bg-[#22C55E]/20 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-[#86EFAC]">
                   OWNER
                 </span>
               )}
@@ -292,7 +356,7 @@ export default function App() {
               type="button"
               onClick={logout}
               aria-label="Log out"
-              className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#475569]/60 bg-[#272F42] px-2.5 py-1.5 text-xs font-medium text-[#94A3B8] transition hover:border-[#EF4444] hover:text-[#FCA5A5]"
+              className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-[#94A3B8] transition hover:border-[#EF4444]/60 hover:bg-[#EF4444]/10 hover:text-[#FCA5A5]"
             >
               <LogOut className="h-3.5 w-3.5" />
               Logout
@@ -301,27 +365,28 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl space-y-4 px-4 py-6">
+      <main className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
         {config.announcement && (
-          <div className="rounded-xl border border-sky-500/40 bg-sky-500/10 px-4 py-2.5 text-sm text-sky-200">
+          <div className="rounded-xl border border-sky-400/30 bg-sky-500/10 px-4 py-3 text-sm text-sky-200">
             {config.announcement}
           </div>
         )}
 
         {state?.newlyProvisioned && (
-          <div className="rounded-xl border border-[#22C55E]/50 bg-[#22C55E]/10 px-4 py-3 text-sm text-[#86EFAC]">
-            First Discord login complete — your personal License Key has been created and assigned below.
+          <div className="flex items-center gap-2.5 rounded-xl border border-[#22C55E]/40 bg-[#22C55E]/10 px-4 py-3 text-sm text-[#86EFAC]">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            Welcome to ReLife — your personal license key has been automatically generated and bound to your Discord.
           </div>
         )}
 
         {bannerErr && (
-          <div className="rounded-xl border border-[#EF4444]/60 bg-[#EF4444]/10 px-4 py-2.5 text-sm text-[#FCA5A5]">
+          <div className="rounded-xl border border-[#EF4444]/50 bg-[#EF4444]/10 px-4 py-3 text-sm text-[#FCA5A5]">
             {bannerErr}
           </div>
         )}
 
         {bannerMsg && (
-          <div className="rounded-xl border border-[#22C55E]/60 bg-[#22C55E]/10 px-4 py-2.5 text-sm text-[#86EFAC]">
+          <div className="rounded-xl border border-[#22C55E]/50 bg-[#22C55E]/10 px-4 py-3 text-sm text-[#86EFAC]">
             {bannerMsg}
           </div>
         )}
@@ -329,30 +394,59 @@ export default function App() {
         {tab === 'admin' && isOwner ? (
           <AdminPanel />
         ) : (
-          <div className="grid gap-4 lg:grid-cols-3">
-            <div className="space-y-4 lg:col-span-2">
-              <div className="rounded-xl border border-[#475569]/60 bg-[#1B2336] p-5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wider text-[#94A3B8]">
-                      Your Active License Key
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <KpiCard
+                label="Key Status"
+                value={(license?.status || 'active').toUpperCase()}
+                tone={license?.status === 'banned' ? 'danger' : 'success'}
+              />
+              <KpiCard
+                label="Plan & Limit"
+                value={`${(license?.tier || 'starter').toUpperCase()} • ${license?.maxClones || 0}`}
+              />
+              <KpiCard
+                label="Hardware Lock"
+                value={license?.hwidBound ? 'BOUND (1/1)' : 'READY (0/1)'}
+                tone={license?.hwidBound ? 'success' : 'info'}
+              />
+              <KpiCard
+                label="Spoofs Blocked"
+                value={String(license?.spoofAttempts || 0)}
+                tone={(license?.spoofAttempts || 0) > 0 ? 'warn' : 'default'}
+              />
+            </div>
+
+            <div className="grid gap-5 lg:grid-cols-3">
+              <div className="space-y-5 lg:col-span-2">
+                <div className="relife-card rounded-2xl p-5 sm:p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#94A3B8]">
+                      Your Personal License Key
                     </p>
-                    <div className="mt-2 flex flex-wrap items-center gap-2.5">
-                      <code className="rounded-lg border border-[#475569] bg-[#0F172A] px-3.5 py-2 font-mono text-lg font-bold tracking-wider text-[#22C55E] sm:text-xl">
-                        {showKey ? license?.key : 'DC-••••-••••-••••'}
-                      </code>
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-sky-400/30 bg-sky-500/10 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-sky-300">
+                      <Lock className="h-3 w-3" />
+                      1 HWID STRICT
+                    </span>
+                  </div>
+
+                  <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                    <code className="relife-subcard min-w-0 flex-1 truncate rounded-xl px-4 py-3 font-mono text-lg font-bold tracking-[0.12em] text-[#22C55E] sm:text-xl">
+                      {showKey ? license?.key : 'DC-••••-••••-••••'}
+                    </code>
+                    <div className="flex gap-2 shrink-0">
                       <button
                         type="button"
                         onClick={() => setShowKey((v) => !v)}
                         aria-label={showKey ? 'Hide license key' : 'Reveal license key'}
-                        className="cursor-pointer rounded-lg border border-[#475569] bg-[#0F172A] p-2.5 text-[#94A3B8] transition hover:border-[#22C55E] hover:text-[#F8FAFC]"
+                        className="cursor-pointer rounded-xl border border-white/12 bg-white/[0.03] p-3 text-[#94A3B8] transition hover:border-white/30 hover:text-white"
                       >
                         {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </button>
                       <button
                         type="button"
                         onClick={copyKey}
-                        className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#22C55E] px-4 py-2.5 text-xs font-bold text-[#0F172A] transition hover:opacity-90"
+                        className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#22C55E] px-5 py-3 text-xs font-bold text-[#04060A] transition hover:bg-[#16A34A] sm:flex-none"
                       >
                         {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                         {copied ? 'Copied' : 'Copy Key'}
@@ -360,119 +454,116 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
-                    <span
-                      className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold uppercase ${
-                        license?.status === 'banned'
-                          ? 'bg-[#EF4444]/15 text-[#FCA5A5]'
-                          : 'bg-[#22C55E]/15 text-[#86EFAC]'
-                      }`}
-                    >
-                      {license?.status || 'active'}
-                    </span>
-                    <span className="whitespace-nowrap rounded-full bg-[#272F42] px-2.5 py-1 text-xs font-semibold uppercase text-[#F8FAFC]">
-                      {license?.tier} • {license?.maxClones} clones
-                    </span>
-                    <span className="whitespace-nowrap rounded-full border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-xs font-semibold text-sky-300">
-                      1 HWID STRICT
-                    </span>
+                  <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                    <div className="relife-subcard rounded-xl p-4">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-[#CBD5E1]">
+                        <Smartphone className="h-4 w-4 text-sky-400" />
+                        Bound Device (1 Max)
+                      </div>
+                      {license?.hwidBound ? (
+                        <div className="mt-2.5 space-y-1 text-xs">
+                          <div className="font-semibold text-[#86EFAC]">{license.boundDeviceLabel}</div>
+                          <div className="font-mono text-[11px] text-[#94A3B8]">{license.hwidPreview}</div>
+                          <div className="text-[11px] text-[#64748B]">
+                            Locked {new Date(license.boundAt).toLocaleString()}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="mt-2.5 text-xs leading-relaxed text-[#94A3B8]">
+                          Open ReLife on your phone and paste this key to permanently bind your 1 physical HWID.
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="relife-subcard rounded-xl p-4">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-[#CBD5E1]">
+                        <ShieldAlert className="h-4 w-4 text-amber-400" />
+                        Anti-HWID-Changer Guard
+                      </div>
+                      <div className="mt-2.5 space-y-1 text-xs text-[#94A3B8]">
+                        <div>
+                          Last check-in:{' '}
+                          <span className="font-medium text-white">
+                            {license?.lastSeenAt ? new Date(license.lastSeenAt).toLocaleString() : 'Never'}
+                          </span>
+                        </div>
+                        <div className="text-[11px] leading-relaxed text-[#64748B]">
+                          Self-service HWID reset is locked to prevent sharing. Clean reinstalls on the same device work automatically.
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
-                <div className="mt-5 grid gap-3 border-t border-[#475569]/40 pt-4 sm:grid-cols-2">
-                  <div className="rounded-lg border border-[#475569]/40 bg-[#0F172A] p-3.5">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-[#94A3B8]">
-                      <Smartphone className="h-4 w-4 text-sky-400" />
-                      Hardware Binding (1 Device Max)
+                <form onSubmit={saveWebhook} className="relife-card rounded-2xl p-5 sm:p-6">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#22C55E]/30 bg-[#22C55E]/10 text-[#22C55E]">
+                      <Webhook className="h-4 w-4" />
                     </div>
-                    {license?.hwidBound ? (
-                      <div className="mt-2 space-y-1 text-xs">
-                        <div className="font-semibold text-[#86EFAC]">{license.boundDeviceLabel}</div>
-                        <div className="font-mono text-[#94A3B8]">{license.hwidPreview}</div>
-                        <div className="text-[#94A3B8]">
-                          Locked since {new Date(license.boundAt).toLocaleString()}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="mt-2 text-xs leading-relaxed text-sky-300">
-                        Not bound yet. Paste your key into ReLife on your target phone — it will permanently lock
-                        to that 1 physical HWID.
-                      </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-white">Discord Webhook Sync</h3>
+                      <p className="text-xs text-[#94A3B8]">Auto-syncs into ReLife for crash, rejoin &amp; status alerts.</p>
+                    </div>
+                  </div>
+                  <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
+                    <input
+                      type="url"
+                      value={webhookInput}
+                      onChange={(e) => setWebhookInput(e.target.value)}
+                      placeholder="https://discord.com/api/webhooks/..."
+                      className="relife-subcard min-w-0 flex-1 rounded-xl px-3.5 py-2.5 font-mono text-xs text-white placeholder-[#64748B] focus:border-[#22C55E]/70 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingWebhook}
+                      className="cursor-pointer whitespace-nowrap rounded-xl bg-white px-5 py-2.5 text-xs font-bold text-[#04060A] transition hover:bg-[#E2E8F0] disabled:opacity-50"
+                    >
+                      {savingWebhook ? 'Saving...' : 'Save Webhook'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <div className="space-y-5">
+                <div className="relife-card rounded-2xl p-5 sm:p-6">
+                  <div className="flex items-center justify-between">
+                    <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+                      <Download className="h-4 w-4 text-[#22C55E]" />
+                      Get ReLife App
+                    </h3>
+                    {appVersion && (
+                      <span className="rounded-full border border-white/12 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#CBD5E1]">
+                        v{appVersion}
+                      </span>
                     )}
                   </div>
 
-                  <div className="rounded-lg border border-[#475569]/40 bg-[#0F172A] p-3.5">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-[#94A3B8]">
-                      <ShieldAlert className="h-4 w-4 text-amber-400" />
-                      Anti-HWID-Changer Guard
-                    </div>
-                    <div className="mt-2 space-y-1 text-xs text-[#94A3B8]">
-                      <div>
-                        Blocked spoof attempts:{' '}
-                        <span className="font-mono font-bold text-[#F8FAFC]">{license?.spoofAttempts || 0}</span>
-                      </div>
-                      <div>
-                        Last check-in:{' '}
-                        <span className="text-[#F8FAFC]">
-                          {license?.lastSeenAt ? new Date(license.lastSeenAt).toLocaleString() : 'Never'}
+                  <ol className="mt-4 space-y-3 text-xs leading-relaxed text-[#94A3B8]">
+                    {[
+                      'Download and install the ReLife APK.',
+                      'Copy your Discord-issued key on the left.',
+                      'Paste it inside ReLife to bind your device.',
+                      'Use Cloner, Rejoiner & Configure tabs anytime.',
+                    ].map((txt, i) => (
+                      <li key={i} className="flex items-start gap-2.5">
+                        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-white/12 bg-white/[0.04] font-mono text-[10px] font-bold text-[#86EFAC]">
+                          {i + 1}
                         </span>
-                      </div>
-                      <div className="text-[11px] text-[#94A3B8]">
-                        Self-service HWID reset is disabled to prevent sharing or spoofing.
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
+                        <span>{txt}</span>
+                      </li>
+                    ))}
+                  </ol>
 
-              <form onSubmit={saveWebhook} className="rounded-xl border border-[#475569]/60 bg-[#1B2336] p-5">
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-[#F8FAFC]">
-                  <Webhook className="h-4 w-4 text-[#22C55E]" />
-                  Discord Webhook Sync (Optional)
-                </h3>
-                <p className="mt-1 text-xs text-[#94A3B8]">
-                  Attach your personal Discord Webhook URL for status &amp; alerts inside ReLife.
-                </p>
-                <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-                  <input
-                    type="url"
-                    value={webhookInput}
-                    onChange={(e) => setWebhookInput(e.target.value)}
-                    placeholder="https://discord.com/api/webhooks/..."
-                    className="min-w-0 flex-1 rounded-lg border border-[#475569] bg-[#0F172A] px-3 py-2 font-mono text-xs text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={savingWebhook}
-                    className="cursor-pointer whitespace-nowrap rounded-lg bg-[#22C55E] px-4 py-2 text-xs font-bold text-[#0F172A] transition hover:opacity-90 disabled:opacity-50"
-                  >
-                    {savingWebhook ? 'Saving...' : 'Save Webhook'}
-                  </button>
+                  {config.clonerApkUrl && (
+                    <a
+                      href={config.clonerApkUrl}
+                      className="mt-5 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#22C55E] px-4 py-3 text-xs font-bold text-[#04060A] shadow-[0_0_24px_rgba(34,197,94,0.22)] transition hover:bg-[#16A34A]"
+                    >
+                      <Download className="h-4 w-4" />
+                      Download ReLife APK
+                    </a>
+                  )}
                 </div>
-              </form>
-            </div>
-
-            <div className="space-y-4">
-              <div className="rounded-xl border border-[#475569]/60 bg-[#1B2336] p-5">
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-[#F8FAFC]">
-                  <Download className="h-4 w-4 text-[#22C55E]" />
-                  App Download &amp; Setup
-                </h3>
-                <ol className="mt-3 space-y-2.5 text-xs leading-relaxed text-[#94A3B8]">
-                  <li>1. Download and install the ReLife APK below.</li>
-                  <li>2. Copy your Discord-linked license key above.</li>
-                  <li>3. Open ReLife and paste your key on the lock screen.</li>
-                  <li>4. Keep Automatic Date &amp; Time enabled and do not run HWID spoofing apps.</li>
-                </ol>
-                {config.clonerApkUrl && (
-                  <a
-                    href={config.clonerApkUrl}
-                    className="mt-4 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#22C55E] px-4 py-2.5 text-xs font-bold text-[#0F172A] transition hover:opacity-90"
-                  >
-                    <Download className="h-4 w-4" />
-                    Download ReLife APK
-                  </a>
-                )}
               </div>
             </div>
           </div>
@@ -482,12 +573,56 @@ export default function App() {
   );
 }
 
-function FeatureBox({ icon, title, desc }) {
+function DiscordIcon({ className }) {
   return (
-    <div className="rounded-xl border border-[#475569]/60 bg-[#1B2336] p-4">
-      <div className="mb-2">{icon}</div>
-      <h3 className="text-sm font-semibold text-[#F8FAFC]">{title}</h3>
-      <p className="mt-1 text-xs leading-relaxed text-[#94A3B8]">{desc}</p>
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
+    </svg>
+  );
+}
+
+function MiniSpec({ icon, label, value }) {
+  return (
+    <div className="relife-subcard rounded-xl p-3">
+      <div className="flex items-center gap-1.5 text-[10.5px] text-[#64748B]">
+        {icon}
+        {label}
+      </div>
+      <div className="mt-1 font-mono text-xs font-bold text-white">{value}</div>
+    </div>
+  );
+}
+
+function KpiCard({ label, value, tone = 'default' }) {
+  const color =
+    tone === 'success'
+      ? 'text-[#86EFAC]'
+      : tone === 'danger'
+        ? 'text-[#FCA5A5]'
+        : tone === 'warn'
+          ? 'text-amber-300'
+          : tone === 'info'
+            ? 'text-sky-300'
+            : 'text-white';
+  return (
+    <div className="relife-card rounded-2xl p-4">
+      <div className="text-[11px] font-medium text-[#94A3B8]">{label}</div>
+      <div className={`mt-1.5 truncate font-mono text-base font-bold sm:text-lg ${color}`}>{value}</div>
+    </div>
+  );
+}
+
+function FeatureBox({ step, icon, title, desc }) {
+  return (
+    <div className="relife-card rounded-2xl p-5 transition hover:border-white/20">
+      <div className="flex items-center justify-between">
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04]">
+          {icon}
+        </div>
+        <span className="font-mono text-xs font-bold text-[#475569]">{step}</span>
+      </div>
+      <h3 className="mt-4 text-sm font-bold text-white">{title}</h3>
+      <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8]">{desc}</p>
     </div>
   );
 }

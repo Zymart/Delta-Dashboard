@@ -92,7 +92,7 @@ export default function AdminPanel() {
 
   if (loading && !data) {
     return (
-      <div className="rounded-xl border border-[#475569]/60 bg-[#1B2336] p-6 text-sm text-[#94A3B8]">
+      <div className="rounded-xl border border-white/10 bg-[#0A0E15] p-6 text-sm text-[#94A3B8]">
         Loading owner console...
       </div>
     );
@@ -134,7 +134,7 @@ export default function AdminPanel() {
         <StatCard icon={<Ban className="h-4 w-4 text-[#EF4444]" />} label="Banned Keys" value={stats.bannedKeys} />
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#475569]/60 bg-[#1B2336] p-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#0A0E15] p-2">
         <div className="flex flex-wrap gap-1.5">
           <TabPill
             active={adminTab === 'keys'}
@@ -159,7 +159,7 @@ export default function AdminPanel() {
           type="button"
           onClick={loadAdmin}
           aria-label="Refresh admin data"
-          className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#475569] bg-[#0F172A] px-3 py-1.5 text-xs font-medium text-[#94A3B8] transition hover:border-[#22C55E] hover:text-[#F8FAFC]"
+          className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-[#04070C] px-3 py-1.5 text-xs font-medium text-[#94A3B8] transition hover:border-[#22C55E] hover:text-[#F8FAFC]"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-[#22C55E]' : ''}`} />
           Refresh
@@ -168,7 +168,7 @@ export default function AdminPanel() {
 
       {adminTab === 'updates' && (
         <div className="grid gap-4 lg:grid-cols-3">
-          <div className="space-y-4 rounded-xl border border-[#475569]/60 bg-[#1B2336] p-5 lg:col-span-2">
+          <div className="space-y-4 rounded-xl border border-white/10 bg-[#0A0E15] p-5 lg:col-span-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="flex items-center gap-2 text-sm font-bold text-[#F8FAFC]">
@@ -215,7 +215,7 @@ export default function AdminPanel() {
                   value={latestAppVersion}
                   onChange={(e) => setLatestAppVersion(e.target.value)}
                   placeholder={githubLatestVersion || 'Auto from GitHub'}
-                  className="w-full rounded-lg border border-[#475569] bg-[#0F172A] px-3 py-2 font-mono text-sm text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
+                  className="w-full rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 font-mono text-sm text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
                 />
               </div>
               <div>
@@ -225,7 +225,7 @@ export default function AdminPanel() {
                   value={minAppVersion}
                   onChange={(e) => setMinAppVersion(e.target.value)}
                   placeholder="1.0.0"
-                  className="w-full rounded-lg border border-[#475569] bg-[#0F172A] px-3 py-2 font-mono text-sm text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
+                  className="w-full rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 font-mono text-sm text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
                 />
               </div>
             </div>
@@ -239,7 +239,7 @@ export default function AdminPanel() {
                 value={apkUrl}
                 onChange={(e) => setApkUrl(e.target.value)}
                 placeholder="https://github.com/Zymart/Rejoiner-App/releases/download/latest/DeltaCloner.apk"
-                className="w-full rounded-lg border border-[#475569] bg-[#0F172A] px-3 py-2 font-mono text-xs text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
+                className="w-full rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 font-mono text-xs text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
               />
             </div>
 
@@ -252,7 +252,7 @@ export default function AdminPanel() {
                 value={driveUrl}
                 onChange={(e) => setDriveUrl(e.target.value)}
                 placeholder="https://drive.google.com/drive/folders/..."
-                className="w-full rounded-lg border border-[#475569] bg-[#0F172A] px-3 py-2 font-mono text-xs text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
+                className="w-full rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 font-mono text-xs text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
               />
             </div>
 
@@ -264,7 +264,7 @@ export default function AdminPanel() {
                   value={updateNotes}
                   onChange={(e) => setUpdateNotes(e.target.value)}
                   placeholder="Faster cloner, new Delta fix..."
-                  className="w-full rounded-lg border border-[#475569] bg-[#0F172A] px-3 py-2 text-xs text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
+                  className="w-full rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 text-xs text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
                 />
               </div>
               <div>
@@ -274,12 +274,12 @@ export default function AdminPanel() {
                   value={announcement}
                   onChange={(e) => setAnnouncement(e.target.value)}
                   placeholder="Optional banner message..."
-                  className="w-full rounded-lg border border-[#475569] bg-[#0F172A] px-3 py-2 text-xs text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
+                  className="w-full rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 text-xs text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
                 />
               </div>
             </div>
 
-            <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-[#475569]/50 bg-[#0F172A] px-3.5 py-2.5 text-xs text-[#F8FAFC]">
+            <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-white/10 bg-[#04070C] px-3.5 py-2.5 text-xs text-[#F8FAFC]">
               <input
                 type="checkbox"
                 checked={forceUpdate}
@@ -329,7 +329,7 @@ export default function AdminPanel() {
                     'Saved config without incrementing force-reinstall signal.'
                   )
                 }
-                className="flex cursor-pointer items-center gap-2 rounded-lg border border-[#475569] bg-[#0F172A] px-4 py-2.5 text-xs font-semibold text-[#F8FAFC] transition hover:border-[#22C55E]"
+                className="flex cursor-pointer items-center gap-2 rounded-lg border border-white/15 bg-[#04070C] px-4 py-2.5 text-xs font-semibold text-[#F8FAFC] transition hover:border-[#22C55E]"
               >
                 <Save className="h-4 w-4 text-[#22C55E]" />
                 Save Config Only
@@ -337,7 +337,7 @@ export default function AdminPanel() {
             </div>
           </div>
 
-          <div className="rounded-xl border border-[#475569]/60 bg-[#1B2336] p-5">
+          <div className="rounded-xl border border-white/10 bg-[#0A0E15] p-5">
             <h3 className="text-sm font-semibold text-[#F8FAFC]">
               Connected Device Versions ({activeDevices.length})
             </h3>
@@ -346,20 +346,20 @@ export default function AdminPanel() {
             </p>
             <div className="mt-3 space-y-2">
               {activeDevices.length === 0 && (
-                <div className="rounded-lg border border-[#475569]/40 bg-[#0F172A] p-4 text-xs text-[#94A3B8]">
+                <div className="rounded-lg border border-white/8 bg-[#04070C] p-4 text-xs text-[#94A3B8]">
                   No devices have reported telemetry yet.
                 </div>
               )}
               {activeDevices.map((k) => (
                 <div
                   key={k.key}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-[#475569]/40 bg-[#0F172A] px-3 py-2 text-xs"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-white/8 bg-[#04070C] px-3 py-2 text-xs"
                 >
                   <div className="min-w-0">
                     <div className="truncate font-semibold text-[#F8FAFC]">{k.boundDeviceLabel}</div>
                     <div className="truncate text-[#94A3B8]">{k.ownerGlobalName || k.ownerUsername}</div>
                   </div>
-                  <span className="shrink-0 whitespace-nowrap rounded bg-[#272F42] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#86EFAC]">
+                  <span className="shrink-0 whitespace-nowrap rounded bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#86EFAC]">
                     v{k.telemetry?.appVersion || '1.0.0'}
                   </span>
                 </div>
@@ -370,7 +370,7 @@ export default function AdminPanel() {
       )}
 
       {adminTab === 'bot' && (
-        <div className="rounded-xl border border-[#475569]/60 bg-[#1B2336] p-5 space-y-3">
+        <div className="rounded-xl border border-white/10 bg-[#0A0E15] p-5 space-y-3">
           <h3 className="flex items-center gap-2 text-sm font-bold text-[#F8FAFC]">
             <Bot className="h-4 w-4 text-[#22C55E]" />
             App &lt;-&gt; Website &lt;-&gt; ReLife Discord Bot Architecture
@@ -381,7 +381,7 @@ export default function AdminPanel() {
             Strict 1-HWID checks, Drive links, and Update All OTA pushes. Your Discord Bot does not hold secrets inside
             the APK.
           </p>
-          <div className="rounded-lg border border-[#475569]/50 bg-[#0F172A] p-4 text-xs text-[#94A3B8] space-y-2">
+          <div className="rounded-lg border border-white/10 bg-[#04070C] p-4 text-xs text-[#94A3B8] space-y-2">
             <div className="font-semibold text-[#F8FAFC]">Want your ReLife Bot on Bot-Hosting to control keys/updates too?</div>
             <div>
               Set <code className="font-mono text-[#86EFAC]">ADMIN_API_SECRET</code> in Netlify Environment Variables, then
@@ -397,7 +397,7 @@ export default function AdminPanel() {
 
       {adminTab === 'keys' && (
         <div className="space-y-4">
-          <div className="rounded-xl border border-[#475569]/60 bg-[#1B2336] p-4">
+          <div className="rounded-xl border border-white/10 bg-[#0A0E15] p-4">
             <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-[#F8FAFC]">
               <Plus className="h-4 w-4 text-[#22C55E]" />
               Generate Custom Key
@@ -408,12 +408,12 @@ export default function AdminPanel() {
                 value={newLabel}
                 onChange={(e) => setNewLabel(e.target.value)}
                 placeholder="Buyer name / Discord tag"
-                className="sm:col-span-2 rounded-lg border border-[#475569] bg-[#0F172A] px-3 py-2 text-sm text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
+                className="sm:col-span-2 rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 text-sm text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
               />
               <select
                 value={newTier}
                 onChange={(e) => setNewTier(e.target.value)}
-                className="rounded-lg border border-[#475569] bg-[#0F172A] px-3 py-2 text-sm text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
+                className="rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 text-sm text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
               >
                 <option value="starter">Starter</option>
                 <option value="pro">Pro</option>
@@ -427,7 +427,7 @@ export default function AdminPanel() {
                   value={newMaxClones}
                   onChange={(e) => setNewMaxClones(Number(e.target.value))}
                   aria-label="Max clones per device"
-                  className="w-1/2 rounded-lg border border-[#475569] bg-[#0F172A] px-3 py-2 text-sm text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
+                  className="w-1/2 rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 text-sm text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
                 />
                 <input
                   type="number"
@@ -436,7 +436,7 @@ export default function AdminPanel() {
                   onChange={(e) => setNewDays(Number(e.target.value))}
                   placeholder="Days"
                   aria-label="Valid days (0 for lifetime)"
-                  className="w-1/2 rounded-lg border border-[#475569] bg-[#0F172A] px-3 py-2 text-sm text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
+                  className="w-1/2 rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 text-sm text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
                 />
               </div>
               <button
@@ -460,7 +460,7 @@ export default function AdminPanel() {
             </div>
           </div>
 
-          <div className="rounded-xl border border-[#475569]/60 bg-[#1B2336] p-4">
+          <div className="rounded-xl border border-white/10 bg-[#0A0E15] p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-[#F8FAFC]">All Issued Keys ({keys.length})</h3>
               <div className="relative w-full sm:w-72">
@@ -470,21 +470,21 @@ export default function AdminPanel() {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Search key, Discord user, device..."
-                  className="w-full rounded-lg border border-[#475569] bg-[#0F172A] py-1.5 pl-9 pr-3 text-sm text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
+                  className="w-full rounded-lg border border-white/15 bg-[#04070C] py-1.5 pl-9 pr-3 text-sm text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
                 />
               </div>
             </div>
 
             <div className="space-y-2.5">
               {keys.length === 0 && (
-                <div className="rounded-lg border border-[#475569]/40 bg-[#0F172A] p-6 text-center text-sm text-[#94A3B8]">
+                <div className="rounded-lg border border-white/8 bg-[#04070C] p-6 text-center text-sm text-[#94A3B8]">
                   No matching license keys found.
                 </div>
               )}
               {keys.map((k) => (
                 <div
                   key={k.key}
-                  className="flex flex-col gap-3 rounded-lg border border-[#475569]/50 bg-[#0F172A] p-3.5 md:flex-row md:items-center md:justify-between"
+                  className="flex flex-col gap-3 rounded-lg border border-white/10 bg-[#04070C] p-3.5 md:flex-row md:items-center md:justify-between"
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -493,7 +493,7 @@ export default function AdminPanel() {
                         type="button"
                         onClick={() => copyText(k.key)}
                         aria-label={`Copy key ${k.key}`}
-                        className="cursor-pointer rounded border border-[#475569] p-1 text-[#94A3B8] transition hover:border-[#22C55E] hover:text-[#22C55E]"
+                        className="cursor-pointer rounded border border-white/15 p-1 text-[#94A3B8] transition hover:border-[#22C55E] hover:text-[#22C55E]"
                       >
                         {copiedKey === k.key ? (
                           <Check className="h-3.5 w-3.5 text-[#22C55E]" />
@@ -510,7 +510,7 @@ export default function AdminPanel() {
                       >
                         {k.status}
                       </span>
-                      <span className="whitespace-nowrap rounded-full bg-[#272F42] px-2 py-0.5 text-[11px] font-medium uppercase text-[#F8FAFC]">
+                      <span className="whitespace-nowrap rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium uppercase text-[#F8FAFC]">
                         {k.tier} • {k.maxClones} clones
                       </span>
                       {k.spoofAttempts > 0 && (
@@ -551,7 +551,7 @@ export default function AdminPanel() {
                           `Updated ${k.key} tier.`
                         )
                       }
-                      className="cursor-pointer whitespace-nowrap rounded-lg border border-[#475569] bg-[#1B2336] px-2.5 py-1.5 text-xs font-medium text-[#F8FAFC] transition hover:border-[#22C55E]"
+                      className="cursor-pointer whitespace-nowrap rounded-lg border border-white/15 bg-[#0A0E15] px-2.5 py-1.5 text-xs font-medium text-[#F8FAFC] transition hover:border-[#22C55E]"
                     >
                       {k.tier === 'pro' ? 'Set Starter (4)' : 'Upgrade Pro (9)'}
                     </button>
@@ -561,7 +561,7 @@ export default function AdminPanel() {
                         onClick={() =>
                           postAdmin({ action: 'resetHwid', key: k.key }, `Cleared 1-HWID lock on ${k.key}.`)
                         }
-                        className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-[#475569] bg-[#1B2336] px-2.5 py-1.5 text-xs font-medium text-sky-300 transition hover:border-sky-400"
+                        className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-white/15 bg-[#0A0E15] px-2.5 py-1.5 text-xs font-medium text-sky-300 transition hover:border-sky-400"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
                         Reset HWID
@@ -592,7 +592,7 @@ export default function AdminPanel() {
                       type="button"
                       aria-label={`Delete key ${k.key}`}
                       onClick={() => postAdmin({ action: 'deleteKey', key: k.key }, `Deleted ${k.key}.`)}
-                      className="cursor-pointer rounded-lg border border-[#475569] bg-[#1B2336] p-1.5 text-[#94A3B8] transition hover:border-[#EF4444] hover:text-[#EF4444]"
+                      className="cursor-pointer rounded-lg border border-white/15 bg-[#0A0E15] p-1.5 text-[#94A3B8] transition hover:border-[#EF4444] hover:text-[#EF4444]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -614,7 +614,7 @@ function TabPill({ active, onClick, icon, label }) {
       onClick={onClick}
       aria-pressed={active}
       className={`flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-        active ? 'bg-[#22C55E] text-[#0F172A]' : 'text-[#94A3B8] hover:bg-[#0F172A]/60 hover:text-[#F8FAFC]'
+        active ? 'bg-[#22C55E] text-[#0F172A]' : 'text-[#94A3B8] hover:bg-[#04070C]/60 hover:text-[#F8FAFC]'
       }`}
     >
       {icon}
@@ -625,7 +625,7 @@ function TabPill({ active, onClick, icon, label }) {
 
 function StatCard({ icon, label, value }) {
   return (
-    <div className="rounded-xl border border-[#475569]/60 bg-[#1B2336] p-3.5">
+    <div className="rounded-xl border border-white/10 bg-[#0A0E15] p-3.5">
       <div className="flex items-center justify-between text-xs text-[#94A3B8]">
         <span>{label}</span>
         {icon}
