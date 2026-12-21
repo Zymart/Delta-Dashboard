@@ -13,7 +13,6 @@ import {
   Webhook,
   ShieldAlert,
   Crown,
-  Terminal,
   RefreshCw,
 } from 'lucide-react';
 import AdminPanel from './components/AdminPanel.jsx';
@@ -112,9 +111,11 @@ export default function App() {
         <header className="border-b border-[#475569]/50 bg-[#1B2336]/80 backdrop-blur">
           <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3.5">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#22C55E]/40 bg-[#22C55E]/10 text-[#22C55E]">
-                <Terminal className="h-5 w-5" />
-              </div>
+              <img
+                src="/relife-logo.png"
+                alt="ReLife"
+                className="h-9 w-9 rounded-lg border border-[#475569]/70 object-cover"
+              />
               <div>
                 <h1 className="text-sm font-bold tracking-wide text-[#F8FAFC]">RELIFE HUB</h1>
                 <p className="text-[11px] text-[#94A3B8]">Hardware-Locked License Console</p>
@@ -222,9 +223,11 @@ export default function App() {
       <header className="border-b border-[#475569]/50 bg-[#1B2336]/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#22C55E]/40 bg-[#22C55E]/10 text-[#22C55E]">
-              <Terminal className="h-5 w-5" />
-            </div>
+            <img
+              src="/relife-logo.png"
+              alt="ReLife"
+              className="h-9 w-9 rounded-lg border border-[#475569]/70 object-cover"
+            />
             <div>
               <h1 className="text-sm font-bold tracking-wide">RELIFE HUB</h1>
               <p className="text-[11px] text-[#94A3B8]">Strict 1-HWID License Console</p>
