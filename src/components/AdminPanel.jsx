@@ -17,6 +17,18 @@ import {
   RefreshCw,
 } from 'lucide-react';
 
+function compareSemver(a, b) {
+  const pa = String(a || '').match(/\d+/g)?.map(Number) || [];
+  const pb = String(b || '').match(/\d+/g)?.map(Number) || [];
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const x = pa[i] || 0;
+    const y = pb[i] || 0;
+    if (x !== y) return x - y;
+  }
+  return 0;
+}
+
 export default function AdminPanel() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -39,18 +51,21 @@ export default function AdminPanel() {
   const [updateNotes, setUpdateNotes] = useState('');
   const [forceUpdate, setForceUpdate] = useState(false);
 
-  async function loadAdmin() {
+  async function loadAdmin(forceRefresh = false) {
     setLoading(true);
     setErr('');
     try {
-      const res = await fetch('/api/admin', { credentials: 'include' });
+      const res = await fetch(`/api/admin${forceRefresh ? '?refresh=1' : ''}`, { credentials: 'include' });
       const json = await res.json();
       if (!res.ok) throw new Error(json.message || json.error || 'Failed to load admin data');
       setData(json);
       setDriveUrl(json.config?.deltaDriveUrl || '');
       setApkUrl(json.config?.clonerApkUrl || '');
       setAnnouncement(json.config?.announcement || '');
-      setLatestAppVersion(json.config?.latestAppVersion || json.githubLatestVersion || '');
+      const savedVer = json.config?.latestAppVersion || '';
+      const ghVer = json.githubLatestVersion || '';
+      const autoVer = ghVer && (!savedVer || compareSemver(ghVer, savedVer) > 0) ? ghVer : (savedVer || ghVer);
+      setLatestAppVersion(autoVer);
       setMinAppVersion(json.config?.minAppVersion || '');
       setUpdateNotes(json.config?.updateNotes || '');
       setForceUpdate(Boolean(json.config?.forceUpdate));
@@ -111,7 +126,12 @@ export default function AdminPanel() {
 
   const stats = data?.stats || { totalKeys: 0, boundDevices: 0, blockedSpoofs: 0, bannedKeys: 0 };
   const updateEpoch = data?.config?.updateEpoch || 0;
+  const savedAppVersion = data?.config?.latestAppVersion || '';
   const githubLatestVersion = data?.githubLatestVersion || '';
+  const hasNewerGithubVersion = Boolean(
+    data?.hasNewerGithubVersion ||
+      (githubLatestVersion && (!savedAppVersion || compareSemver(githubLatestVersion, savedAppVersion) > 0))
+  );
   const activeDevices = (data?.keys || []).filter((k) => k.hwidBound && k.telemetry);
 
   return (
@@ -146,7 +166,11 @@ export default function AdminPanel() {
             active={adminTab === 'updates'}
             onClick={() => setAdminTab('updates')}
             icon={<Rocket className="h-3.5 w-3.5" />}
-            label={`Update All (OTA #${updateEpoch})`}
+            label={
+              hasNewerGithubVersion
+                ? `Update All (v${githubLatestVersion} New!)`
+                : `Update All (OTA #${updateEpoch})`
+            }
           />
           <TabPill
             active={adminTab === 'bot'}
@@ -157,7 +181,7 @@ export default function AdminPanel() {
         </div>
         <button
           type="button"
-          onClick={loadAdmin}
+          onClick={() => loadAdmin(true)}
           aria-label="Refresh admin data"
           className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-[#04070C] px-3 py-1.5 text-xs font-medium text-[#94A3B8] transition hover:border-[#22C55E] hover:text-[#F8FAFC]"
         >
@@ -185,9 +209,15 @@ export default function AdminPanel() {
                   <button
                     type="button"
                     onClick={() => setLatestAppVersion(githubLatestVersion)}
-                    className="cursor-pointer whitespace-nowrap rounded-full border border-sky-400/40 bg-sky-500/10 px-2.5 py-1 font-mono text-xs font-semibold text-sky-300 transition hover:bg-sky-500/20"
+                    className={`cursor-pointer whitespace-nowrap rounded-full border px-2.5 py-1 font-mono text-xs font-semibold transition ${
+                      hasNewerGithubVersion
+                        ? 'border-[#22C55E]/50 bg-[#22C55E]/15 text-[#86EFAC] hover:bg-[#22C55E]/25'
+                        : 'border-sky-400/40 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20'
+                    }`}
                   >
-                    GitHub Latest: v{githubLatestVersion}
+                    {hasNewerGithubVersion
+                      ? `New on GitHub: v${githubLatestVersion}${savedAppVersion ? ` (live v${savedAppVersion})` : ''}`
+                      : `GitHub Latest: v${githubLatestVersion}`}
                   </button>
                 )}
                 <span className="whitespace-nowrap rounded-full bg-[#22C55E]/15 px-2.5 py-1 font-mono text-xs font-semibold text-[#86EFAC]">

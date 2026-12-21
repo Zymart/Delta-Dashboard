@@ -187,6 +187,7 @@ export async function verifyLicenseActivation({
     boundAt: record.hwidBinding.boundAt,
     expiresAt: record.expiresAt || '',
     webhookUrl: record.webhookUrl || '',
+    pendingDeltaKey: record.pendingDeltaKey || '',
     deltaDriveUrl: deltaDriveUrl || globalConfig?.deltaDriveUrl || '',
     appUpdate: globalConfig
       ? {
@@ -233,5 +234,8 @@ export function sanitizeKeyForClient(rec) {
     lastSpoofAt: rec.lastSpoofAt || null,
     telemetry: rec.telemetry || null,
     webhookUrl: rec.webhookUrl || '',
+    pendingDeltaKeyQueued: Boolean(rec.pendingDeltaKey),
+    pendingDeltaKeyAt: rec.pendingDeltaKeyAt || null,
+    notifications: Array.isArray(rec.notifications) ? rec.notifications : [],
   };
 }

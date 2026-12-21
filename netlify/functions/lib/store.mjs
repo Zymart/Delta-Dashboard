@@ -71,15 +71,15 @@ export async function appendKeyToIndex(store, key) {
 
 let _ghVerCache = { value: '', fetchedAt: 0 };
 
-export async function fetchGithubLatestAppVersion() {
+export async function fetchGithubLatestAppVersion(force = false) {
   const now = Date.now();
-  if (_ghVerCache.value && now - _ghVerCache.fetchedAt < 60_000) {
+  if (!force && _ghVerCache.value && now - _ghVerCache.fetchedAt < 20_000) {
     return _ghVerCache.value;
   }
   try {
     const res = await fetch(
-      'https://raw.githubusercontent.com/Zymart/Rejoiner-App/main/pubspec.yaml',
-      { headers: { 'user-agent': 'ReLife-Dashboard' } }
+      `https://raw.githubusercontent.com/Zymart/Rejoiner-App/main/pubspec.yaml?t=${now}`,
+      { headers: { 'user-agent': 'ReLife-Dashboard', 'cache-control': 'no-cache' } }
     );
     if (res.ok) {
       const txt = await res.text();

@@ -18,8 +18,10 @@ import {
   Cpu,
   Zap,
   CheckCircle2,
+  Bell,
 } from 'lucide-react';
 import AdminPanel from './components/AdminPanel.jsx';
+import NotificationsPanel from './components/NotificationsPanel.jsx';
 import SplashScreen from './components/SplashScreen.jsx';
 
 export default function App() {
@@ -310,18 +312,32 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {isOwner && (
-              <div className="flex rounded-xl border border-white/10 bg-black/70 p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setTab('license')}
-                  aria-pressed={tab === 'license'}
-                  className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                    tab === 'license' ? 'bg-[#22C55E] text-[#04060A]' : 'text-[#94A3B8] hover:text-white'
-                  }`}
-                >
-                  My Key
-                </button>
+            <div className="flex rounded-xl border border-white/10 bg-black/70 p-0.5">
+              <button
+                type="button"
+                onClick={() => setTab('license')}
+                aria-pressed={tab === 'license'}
+                className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  tab === 'license' ? 'bg-[#22C55E] text-[#04060A]' : 'text-[#94A3B8] hover:text-white'
+                }`}
+              >
+                My Key
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('notifications')}
+                aria-pressed={tab === 'notifications'}
+                className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  tab === 'notifications' ? 'bg-[#22C55E] text-[#04060A]' : 'text-[#94A3B8] hover:text-white'
+                }`}
+              >
+                <Bell className="h-3.5 w-3.5" />
+                Notifications
+                {(license?.notifications || []).some((n) => n.type === 'delta_key_needed' && !n.resolved) && (
+                  <span className="h-2 w-2 rounded-full bg-amber-400" />
+                )}
+              </button>
+              {isOwner && (
                 <button
                   type="button"
                   onClick={() => setTab('admin')}
@@ -333,8 +349,8 @@ export default function App() {
                   <Crown className="h-3.5 w-3.5" />
                   Owner Admin
                 </button>
-              </div>
-            )}
+              )}
+            </div>
 
             <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1.5">
               {avatarUrl ? (
@@ -393,6 +409,14 @@ export default function App() {
 
         {tab === 'admin' && isOwner ? (
           <AdminPanel />
+        ) : tab === 'notifications' ? (
+          <NotificationsPanel
+            license={license}
+            onRefresh={fetchSession}
+            onUpdated={(nextLicense) =>
+              setState((prev) => (prev ? { ...prev, license: nextLicense } : prev))
+            }
+          />
         ) : (
           <div className="space-y-5">
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

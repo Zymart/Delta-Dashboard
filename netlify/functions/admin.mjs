@@ -39,11 +39,17 @@ export default async (req) => {
   const store = getLicenseStore();
 
   if (req.method === 'GET') {
+    const url = new URL(req.url);
+    const forceRefresh = url.searchParams.get('refresh') === '1';
     const [records, config, githubLatestVersion] = await Promise.all([
       getAllKeyRecords(store),
       getGlobalConfig(store),
-      fetchGithubLatestAppVersion(),
+      fetchGithubLatestAppVersion(forceRefresh),
     ]);
+    const hasNewerGithubVersion = Boolean(
+      githubLatestVersion &&
+        (!config.latestAppVersion || compareSemver(githubLatestVersion, config.latestAppVersion) > 0)
+    );
     const sanitized = records.map(sanitizeKeyForClient);
     const stats = {
       totalKeys: sanitized.length,
@@ -51,7 +57,7 @@ export default async (req) => {
       bannedKeys: sanitized.filter((k) => k.status === 'banned').length,
       blockedSpoofs: sanitized.reduce((acc, k) => acc + (k.spoofAttempts || 0), 0),
     };
-    return json({ keys: sanitized, config, stats, githubLatestVersion });
+    return json({ keys: sanitized, config, stats, githubLatestVersion, hasNewerGithubVersion });
   }
 
   if (req.method === 'POST') {
