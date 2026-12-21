@@ -1,0 +1,139 @@
+import crypto from 'node:crypto';
+import { getLicenseStore, getProducts, saveProducts } from './lib/store.mjs';
+import { convertToUsd, getUsdRates, SUPPORTED_CURRENCIES } from './lib/fx.mjs';
+import { validateImageDataUrl } from './lib/crypto.mjs';
+import { json, readSessionFromRequest } from './lib/http.mjs';
+
+function isAuthorizedOwner(req) {
+  const session = readSessionFromRequest(req);
+  if (session?.isOwner) return true;
+  const secret = (process.env.ADMIN_API_SECRET || '').trim();
+  const hdr = (req.headers.get('x-admin-secret') || '').trim();
+  return Boolean(secret && hdr && secret === hdr);
+}
+
+export default async (req) => {
+  const store = getLicenseStore();
+
+  if (req.method === 'GET') {
+    const [items, rates] = await Promise.all([getProducts(store), getUsdRates()]);
+    // Re-compute USD equivalents freshly server-side
+    const enriched = items.map((p) => {
+      const code = String(p.currency || 'USD').toUpperCase();
+      const rate = Number(rates[code] || 1);
+      const priceUsd =
+        code === 'USD' ? Math.round(Number(p.price || 0) * 100) / 100 : Math.round((Number(p.price || 0) / (rate || 1)) * 100) / 100;
+      return { ...p, priceUsd };
+    });
+    return json({ products: enriched, currencies: SUPPORTED_CURRENCIES, rates });
+  }
+
+  if (req.method === 'POST') {
+    if (!isAuthorizedOwner(req)) {
+      return json({ error: 'FORBIDDEN', message: 'Owner access required.' }, 403);
+    }
+
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return json({ error: 'INVALID_JSON' }, 400);
+    }
+
+    const action = String(body.action || '');
+    const items = await getProducts(store);
+
+    if (action === 'deleteProduct') {
+      const id = String(body.id || '').trim();
+      const next = items.filter((p) => p.id !== id);
+      await saveProducts(store, next);
+      return json({ ok: true, products: next });
+    }
+
+    if (action === 'saveProduct') {
+      const input = body.product || body;
+      const name = String(input.name || '').trim().slice(0, 100);
+      const description = String(input.description || '').trim().slice(0, 400);
+      const price = Number(input.price);
+      const currency = String(input.currency || 'PHP').trim().toUpperCase();
+      const stock = Math.max(0, Math.min(999999, Math.floor(Number(input.stock || 0))));
+      const includeRelifeSub = Boolean(input.includeRelifeSub);
+      const relifeTier = input.relifeTier === 'starter' ? 'starter' : 'pro';
+      const relifeMaxClones = relifeTier === 'starter' ? 4 : 9;
+      const relifeDays = Math.max(0, Math.min(3650, Math.floor(Number(input.relifeDays || 0))));
+
+      if (!name) return json({ error: 'Product name is required.' }, 400);
+      if (!Number.isFinite(price) || price <= 0) return json({ error: 'Price must be greater than 0.' }, 400);
+      if (!SUPPORTED_CURRENCIES.some((c) => c.code === currency)) {
+        return json({ error: 'Unsupported currency.' }, 400);
+      }
+
+      let bannerImage = '';
+      if (input.bannerImage) {
+        const chk = validateImageDataUrl(String(input.bannerImage), 1_500_000);
+        if (!chk.ok) return json({ error: `Banner image: ${chk.error}` }, 400);
+        bannerImage = chk.dataUrl;
+      }
+
+      const rawMethods = Array.isArray(input.paymentOptions) ? input.paymentOptions : [];
+      const paymentOptions = [];
+      for (const m of rawMethods.slice(0, 8)) {
+        const label = String(m?.label || '').trim().slice(0, 60);
+        if (!label) continue;
+        const mode = m?.mode === 'qr' || m?.mode === 'details' || m?.mode === 'both' ? m.mode : 'both';
+        const accountDetails = String(m?.accountDetails || '').trim().slice(0, 200);
+        let qrImage = '';
+        if ((mode === 'qr' || mode === 'both') && m?.qrImage) {
+          const qrChk = validateImageDataUrl(String(m.qrImage), 1_200_000);
+          if (!qrChk.ok) return json({ error: `QR (${label}): ${qrChk.error}` }, 400);
+          qrImage = qrChk.dataUrl;
+        }
+        paymentOptions.push({
+          id: String(m?.id || `pm_${crypto.randomBytes(4).toString('hex')}`),
+          label,
+          mode,
+          accountDetails,
+          qrImage,
+        });
+      }
+
+      if (paymentOptions.length === 0) {
+        return json({ error: 'Add at least 1 payment option (e.g. GCash or PayPal).' }, 400);
+      }
+
+      const priceUsd = await convertToUsd(price, currency);
+      const nowIso = new Date().toISOString();
+      const existingId = String(input.id || '').trim();
+      const existingIdx = existingId ? items.findIndex((p) => p.id === existingId) : -1;
+
+      const product = {
+        id: existingIdx >= 0 ? existingId : `prod_${crypto.randomBytes(6).toString('hex')}`,
+        name,
+        description,
+        price: Math.round(price * 100) / 100,
+        currency,
+        priceUsd,
+        stock,
+        includeRelifeSub,
+        relifeTier,
+        relifeMaxClones,
+        relifeDays,
+        bannerImage: bannerImage || (existingIdx >= 0 ? items[existingIdx].bannerImage : ''),
+        paymentOptions,
+        createdAt: existingIdx >= 0 ? items[existingIdx].createdAt : nowIso,
+        updatedAt: nowIso,
+      };
+
+      if (existingIdx >= 0) {
+        items[existingIdx] = product;
+      } else {
+        items.unshift(product);
+      }
+
+      await saveProducts(store, items);
+      return json({ ok: true, product, products: items });
+    }
+
+    return json({ error: 'UNKNOWN_ACTION' }, 400);
+  }
+
+  return json({ error: 'METHOD_NOT_ALLOWED' }, 405);
+};

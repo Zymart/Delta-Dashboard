@@ -11,8 +11,8 @@ import {
 } from 'lucide-react';
 
 export default function NotificationsPanel({ license, onUpdated, onRefresh }) {
-  const [deltaKey, setDeltaKey] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [keyDrafts, setKeyDrafts] = useState({});
+  const [submittingId, setSubmittingId] = useState('');
   const [clearing, setClearing] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
@@ -21,14 +21,14 @@ export default function NotificationsPanel({ license, onUpdated, onRefresh }) {
   const openCount = notifications.filter((n) => n.type === 'delta_key_needed' && !n.resolved).length;
   const queued = Boolean(license?.pendingDeltaKeyQueued);
 
-  async function submitKey(e) {
+  async function submitKey(notifId, e) {
     e.preventDefault();
-    const clean = deltaKey.replace(/\s+/g, '');
+    const clean = String(keyDrafts[notifId] || '').replace(/\s+/g, '');
     if (clean.length < 4) {
       setErr('Please paste a valid Delta key.');
       return;
     }
-    setSubmitting(true);
+    setSubmittingId(notifId);
     setErr('');
     setMsg('');
     try {
@@ -40,13 +40,13 @@ export default function NotificationsPanel({ license, onUpdated, onRefresh }) {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.message || json.error || 'Failed to queue Delta key');
-      setDeltaKey('');
-      setMsg('Delta key queued! ReLife will write it into Delta/.license automatically within ~30s.');
+      setKeyDrafts((prev) => ({ ...prev, [notifId]: '' }));
+      setMsg('Delta key queued! Your device will write it into Delta/.license automatically within ~30s.');
       if (json.license && onUpdated) onUpdated(json.license);
     } catch (ex) {
       setErr(ex.message);
     } finally {
-      setSubmitting(false);
+      setSubmittingId('');
     }
   }
 
@@ -72,7 +72,7 @@ export default function NotificationsPanel({ license, onUpdated, onRefresh }) {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {err && (
         <div className="rounded-xl border border-[#EF4444]/50 bg-[#EF4444]/10 px-4 py-3 text-sm text-[#FCA5A5]">
           {err}
@@ -84,53 +84,6 @@ export default function NotificationsPanel({ license, onUpdated, onRefresh }) {
         </div>
       )}
 
-      {/* Always-ready Put Delta Key card */}
-      <form
-        onSubmit={submitKey}
-        className={`relife-card rounded-2xl p-5 sm:p-6 ${
-          openCount > 0 ? 'border border-amber-400/50' : ''
-        }`}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#22C55E]/35 bg-[#22C55E]/10 text-[#22C55E]">
-              <KeyRound className="h-4 w-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-white">Put Delta Key</h3>
-              <p className="text-xs text-[#94A3B8]">
-                Paste your Delta key here — ReLife automatically saves it into <code className="font-mono text-[#CBD5E1]">Delta/Internals/Cache/license</code>.
-              </p>
-            </div>
-          </div>
-          {queued && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/10 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-sky-300">
-              <Clock className="h-3 w-3" />
-              Queued for Device
-            </span>
-          )}
-        </div>
-
-        <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
-          <input
-            type="text"
-            value={deltaKey}
-            onChange={(e) => setDeltaKey(e.target.value)}
-            placeholder="KEY_xxxxxxxxxxxxxxxxxxxxxxxx"
-            className="relife-subcard min-w-0 flex-1 rounded-xl px-4 py-2.5 font-mono text-xs text-white placeholder-[#64748B] focus:border-[#22C55E]/70 focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={submitting}
-            className="inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#22C55E] px-5 py-2.5 text-xs font-bold text-[#04060A] transition hover:bg-[#16A34A] disabled:opacity-50"
-          >
-            <Send className="h-3.5 w-3.5" />
-            {submitting ? 'Sending...' : 'Put Delta Key'}
-          </button>
-        </div>
-      </form>
-
-      {/* Notification Feed */}
       <div className="relife-card rounded-2xl p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -139,6 +92,12 @@ export default function NotificationsPanel({ license, onUpdated, onRefresh }) {
             {openCount > 0 && (
               <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-mono text-[10.5px] font-bold text-amber-300">
                 {openCount} ACTION NEEDED
+              </span>
+            )}
+            {queued && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-300">
+                <Clock className="h-3 w-3" />
+                Key Queued
               </span>
             )}
           </div>
@@ -165,20 +124,21 @@ export default function NotificationsPanel({ license, onUpdated, onRefresh }) {
           </div>
         </div>
 
-        <div className="mt-4 space-y-2.5">
+        <div className="mt-4 space-y-3">
           {notifications.length === 0 && (
             <div className="relife-subcard rounded-xl p-6 text-center text-xs text-[#94A3B8]">
-              No notifications yet. When your ReLife phone detects a Delta key screen, it will notify you right here and on your Discord webhook.
+              No notifications yet. When a device requests a Delta key, it will appear right here with its key link and input box.
             </div>
           )}
 
           {notifications.map((n) => {
             const isNeeded = n.type === 'delta_key_needed' && !n.resolved;
             const isApplied = n.type === 'delta_key_applied';
+            const deviceName = n.deviceLabel || 'Your Device';
             return (
               <div
                 key={n.id}
-                className={`relife-subcard rounded-xl p-4 border ${
+                className={`relife-subcard rounded-xl p-4 border space-y-3 ${
                   isNeeded
                     ? 'border-amber-400/50 bg-amber-500/[0.06]'
                     : isApplied
@@ -196,14 +156,18 @@ export default function NotificationsPanel({ license, onUpdated, onRefresh }) {
                       ) : (
                         <Clock className="h-4 w-4 text-sky-400" />
                       )}
-                      <span className="text-xs font-bold text-white">{n.title}</span>
-                      {n.deviceLabel && (
-                        <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[#CBD5E1]">
-                          {n.deviceLabel}
-                        </span>
-                      )}
+                      <span className="text-xs font-bold text-white">
+                        {n.type === 'delta_key_needed' ? `${deviceName} needs a Delta key` : n.title}
+                      </span>
+                      <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[#CBD5E1]">
+                        {deviceName}
+                      </span>
                     </div>
-                    <p className="text-xs leading-relaxed text-[#94A3B8]">{n.message}</p>
+                    <p className="break-words text-xs leading-relaxed text-[#94A3B8]">
+                      {n.type === 'delta_key_needed'
+                        ? `${deviceName} requested a Delta key.${n.keyUrl ? ` Link: ${n.keyUrl}` : ''}`
+                        : n.message}
+                    </p>
                     <p className="font-mono text-[10px] text-[#64748B]">
                       {n.createdAt ? new Date(n.createdAt).toLocaleString() : ''}
                     </p>
@@ -220,6 +184,27 @@ export default function NotificationsPanel({ license, onUpdated, onRefresh }) {
                     </a>
                   )}
                 </div>
+
+                {/* Put Delta Key input ONLY appears inside an active key-request notification! */}
+                {isNeeded && (
+                  <form onSubmit={(e) => submitKey(n.id, e)} className="flex flex-col gap-2 pt-1 sm:flex-row">
+                    <input
+                      type="text"
+                      value={keyDrafts[n.id] || ''}
+                      onChange={(e) => setKeyDrafts((prev) => ({ ...prev, [n.id]: e.target.value }))}
+                      placeholder={`Paste Delta key for ${deviceName}...`}
+                      className="min-w-0 flex-1 rounded-lg border border-amber-400/40 bg-black/60 px-3.5 py-2 font-mono text-xs text-white placeholder-[#64748B] focus:border-[#22C55E] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={submittingId === n.id}
+                      className="inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#22C55E] px-4 py-2 text-xs font-bold text-[#04060A] transition hover:bg-[#16A34A] disabled:opacity-50"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      {submittingId === n.id ? 'Sending...' : 'Put Delta Key'}
+                    </button>
+                  </form>
+                )}
               </div>
             );
           })}

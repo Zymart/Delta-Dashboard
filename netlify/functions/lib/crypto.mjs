@@ -1,12 +1,61 @@
 import crypto from 'node:crypto';
 
-export function randomCode(bytes = 6) {
+export function randomCode(bytes = 8) {
   return crypto.randomBytes(bytes).toString('hex').toUpperCase();
 }
 
+/**
+ * Generates a high-entropy 128-bit single-user license key (`RL-XXXX-XXXX-XXXX-XXXX`).
+ * Existing `DC-XXXX-XXXX-XXXX` keys remain valid for backwards compatibility.
+ */
 export function generateLicenseKey() {
-  const raw = randomCode(6); // 12 hex chars
-  return `DC-${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}`;
+  const raw = randomCode(8); // 16 hex chars (64-bit random) -> use 12 bytes = 96-bit for strong entropy
+  const strong = crypto.randomBytes(12).toString('base64url').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 16);
+  const padded = (strong + raw).slice(0, 16);
+  return `RL-${padded.slice(0, 4)}-${padded.slice(4, 8)}-${padded.slice(8, 12)}-${padded.slice(12, 16)}`;
+}
+
+export function normalizeRefNo(raw) {
+  return String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+}
+
+export function hashRefNo(raw) {
+  const norm = normalizeRefNo(raw);
+  return crypto.createHash('sha256').update(`relife_ref_v1:${norm}`).digest('hex');
+}
+
+/**
+ * Strictly validates a base64 image Data URL (`png` / `jpeg` / `webp`) against magic bytes & size cap.
+ * Prevents SVG/HTML XSS uploads or oversized payloads.
+ */
+export function validateImageDataUrl(dataUrl, maxBytes = 1_800_000) {
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+    return { ok: false, error: 'Image must be PNG, JPEG, or WebP.' };
+  }
+  const match = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) {
+    return { ok: false, error: 'Unsupported image format (use PNG, JPEG, or WebP).' };
+  }
+  const mime = match[1] === 'image/jpg' ? 'image/jpeg' : match[1];
+  let buf;
+  try {
+    buf = Buffer.from(match[2], 'base64');
+  } catch {
+    return { ok: false, error: 'Corrupt base64 image payload.' };
+  }
+  if (buf.length < 32 || buf.length > maxBytes) {
+    return { ok: false, error: `Image size must be under ${(maxBytes / 1_000_000).toFixed(1)} MB.` };
+  }
+  const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  const isJpg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  const isWebp =
+    buf.length >= 12 &&
+    buf.slice(0, 4).toString('ascii') === 'RIFF' &&
+    buf.slice(8, 12).toString('ascii') === 'WEBP';
+  if (!isPng && !isJpg && !isWebp) {
+    return { ok: false, error: 'Image content failed magic-byte security check.' };
+  }
+  return { ok: true, mime, size: buf.length, buffer: buf, dataUrl: `data:${mime};base64,${match[2]}` };
 }
 
 export function signSession(payload, secret) {

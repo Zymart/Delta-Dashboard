@@ -61,6 +61,69 @@ export async function getAllKeyRecords(store) {
   return list;
 }
 
+export async function getProducts(store) {
+  const data = await store.getJson('store/products');
+  return Array.isArray(data?.items) ? data.items : [];
+}
+
+export async function saveProducts(store, items) {
+  await store.setJson('store/products', { items, updatedAt: new Date().toISOString() });
+  return items;
+}
+
+export async function getOrderIndex(store) {
+  const idx = await store.getJson('meta/order_index');
+  return Array.isArray(idx?.ids) ? idx.ids : [];
+}
+
+export async function appendOrderToIndex(store, id) {
+  const ids = await getOrderIndex(store);
+  if (!ids.includes(id)) {
+    ids.unshift(id);
+    await store.setJson('meta/order_index', { ids: ids.slice(0, 500) });
+  }
+}
+
+export async function getAllOrders(store) {
+  const ids = await getOrderIndex(store);
+  const out = [];
+  for (const id of ids) {
+    const o = await store.getJson(`orders/${id}`);
+    if (o) out.push(o);
+  }
+  return out;
+}
+
+export async function getOrdersForUser(store, discordId) {
+  const idx = await store.getJson(`user_orders/${discordId}`);
+  const ids = Array.isArray(idx?.ids) ? idx.ids : [];
+  const out = [];
+  for (const id of ids) {
+    const o = await store.getJson(`orders/${id}`);
+    if (o && o.discordId === String(discordId)) out.push(o);
+  }
+  return out;
+}
+
+export async function appendOrderToUser(store, discordId, orderId) {
+  const key = `user_orders/${discordId}`;
+  const idx = (await store.getJson(key)) || { ids: [] };
+  const ids = Array.isArray(idx.ids) ? idx.ids : [];
+  if (!ids.includes(orderId)) {
+    ids.unshift(orderId);
+    await store.setJson(key, { ids: ids.slice(0, 100) });
+  }
+}
+
+export async function isRefUsed(store, refHash) {
+  const existing = await store.getJson(`used_refs/${refHash}`);
+  return Boolean(existing);
+}
+
+export async function markRefUsed(store, refHash, orderId) {
+  await store.setJson(`used_refs/${refHash}`, { orderId, createdAt: new Date().toISOString() });
+}
+
 export async function appendKeyToIndex(store, key) {
   const index = (await store.getJson('meta/key_index')) || { keys: [] };
   if (!index.keys.includes(key)) {
