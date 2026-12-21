@@ -69,6 +69,32 @@ export async function appendKeyToIndex(store, key) {
   }
 }
 
+let _ghVerCache = { value: '', fetchedAt: 0 };
+
+export async function fetchGithubLatestAppVersion() {
+  const now = Date.now();
+  if (_ghVerCache.value && now - _ghVerCache.fetchedAt < 60_000) {
+    return _ghVerCache.value;
+  }
+  try {
+    const res = await fetch(
+      'https://raw.githubusercontent.com/Zymart/Rejoiner-App/main/pubspec.yaml',
+      { headers: { 'user-agent': 'ReLife-Dashboard' } }
+    );
+    if (res.ok) {
+      const txt = await res.text();
+      const m = txt.match(/^version:\s*([0-9]+\.[0-9]+\.[0-9]+)/m);
+      if (m && m[1]) {
+        _ghVerCache = { value: m[1].trim(), fetchedAt: now };
+        return _ghVerCache.value;
+      }
+    }
+  } catch {
+    // ignore transient network errors
+  }
+  return _ghVerCache.value || '';
+}
+
 export async function getGlobalConfig(store) {
   const stored = (await store.getJson('meta/global_config')) || {};
   return {

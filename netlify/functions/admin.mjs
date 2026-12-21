@@ -1,6 +1,7 @@
 import { generateLicenseKey } from './lib/crypto.mjs';
 import {
   appendKeyToIndex,
+  fetchGithubLatestAppVersion,
   getAllKeyRecords,
   getGlobalConfig,
   getLicenseStore,
@@ -26,9 +27,10 @@ export default async (req) => {
   const store = getLicenseStore();
 
   if (req.method === 'GET') {
-    const [records, config] = await Promise.all([
+    const [records, config, githubLatestVersion] = await Promise.all([
       getAllKeyRecords(store),
       getGlobalConfig(store),
+      fetchGithubLatestAppVersion(),
     ]);
     const sanitized = records.map(sanitizeKeyForClient);
     const stats = {
@@ -37,7 +39,7 @@ export default async (req) => {
       bannedKeys: sanitized.filter((k) => k.status === 'banned').length,
       blockedSpoofs: sanitized.reduce((acc, k) => acc + (k.spoofAttempts || 0), 0),
     };
-    return json({ keys: sanitized, config, stats });
+    return json({ keys: sanitized, config, stats, githubLatestVersion });
   }
 
   if (req.method === 'POST') {

@@ -50,7 +50,7 @@ export default function AdminPanel() {
       setDriveUrl(json.config?.deltaDriveUrl || '');
       setApkUrl(json.config?.clonerApkUrl || '');
       setAnnouncement(json.config?.announcement || '');
-      setLatestAppVersion(json.config?.latestAppVersion || '');
+      setLatestAppVersion(json.config?.latestAppVersion || json.githubLatestVersion || '');
       setMinAppVersion(json.config?.minAppVersion || '');
       setUpdateNotes(json.config?.updateNotes || '');
       setForceUpdate(Boolean(json.config?.forceUpdate));
@@ -111,6 +111,7 @@ export default function AdminPanel() {
 
   const stats = data?.stats || { totalKeys: 0, boundDevices: 0, blockedSpoofs: 0, bannedKeys: 0 };
   const updateEpoch = data?.config?.updateEpoch || 0;
+  const githubLatestVersion = data?.githubLatestVersion || '';
   const activeDevices = (data?.keys || []).filter((k) => k.hwidBound && k.telemetry);
 
   return (
@@ -179,19 +180,41 @@ export default function AdminPanel() {
                   new version/signal automatically and prompts or forces 1-tap download &amp; install.
                 </p>
               </div>
-              <span className="whitespace-nowrap rounded-full bg-[#22C55E]/15 px-2.5 py-1 font-mono text-xs font-semibold text-[#86EFAC]">
-                Signal #{updateEpoch}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {githubLatestVersion && (
+                  <button
+                    type="button"
+                    onClick={() => setLatestAppVersion(githubLatestVersion)}
+                    className="cursor-pointer whitespace-nowrap rounded-full border border-sky-400/40 bg-sky-500/10 px-2.5 py-1 font-mono text-xs font-semibold text-sky-300 transition hover:bg-sky-500/20"
+                  >
+                    GitHub Latest: v{githubLatestVersion}
+                  </button>
+                )}
+                <span className="whitespace-nowrap rounded-full bg-[#22C55E]/15 px-2.5 py-1 font-mono text-xs font-semibold text-[#86EFAC]">
+                  Signal #{updateEpoch}
+                </span>
+              </div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#94A3B8]">Latest ReLife App Version</label>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-[#94A3B8]">Latest ReLife App Version</label>
+                  {githubLatestVersion && latestAppVersion !== githubLatestVersion && (
+                    <button
+                      type="button"
+                      onClick={() => setLatestAppVersion(githubLatestVersion)}
+                      className="cursor-pointer text-[11px] font-semibold text-sky-300 hover:text-sky-200"
+                    >
+                      Use v{githubLatestVersion}
+                    </button>
+                  )}
+                </div>
                 <input
                   type="text"
                   value={latestAppVersion}
                   onChange={(e) => setLatestAppVersion(e.target.value)}
-                  placeholder="1.0.2"
+                  placeholder={githubLatestVersion || 'Auto from GitHub'}
                   className="w-full rounded-lg border border-[#475569] bg-[#0F172A] px-3 py-2 font-mono text-sm text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
                 />
               </div>
