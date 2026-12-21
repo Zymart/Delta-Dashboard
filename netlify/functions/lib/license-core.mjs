@@ -11,6 +11,7 @@ export async function verifyLicenseActivation({
   store,
   body,
   privateKeyRaw = '',
+  deltaDriveUrl = '',
   nowMs = Date.now(),
 }) {
   const key = String(body?.key || '').trim().toUpperCase();
@@ -103,19 +104,7 @@ export async function verifyLicenseActivation({
       boundAt: nowIso,
     };
   } else {
-    if (binding.keystorePubKey !== keystorePubKey) {
-      record.spoofAttempts = (record.spoofAttempts || 0) + 1;
-      record.lastSpoofReason = `DEVICE_MISMATCH_KEYSTORE (${deviceLabel})`;
-      record.lastSpoofAt = nowIso;
-      await store.setJson(`keys/${key}`, record);
-      return fail(
-        403,
-        'HWID_LOCKED_OTHER_DEVICE',
-        `Strictly locked to 1 device (${binding.deviceLabel}). Another device or cleared keystore cannot bypass.`
-      );
-    }
-
-    if (binding.widevineId && widevineId && binding.widevineId !== widevineId) {
+    if (binding.widevineId && (!widevineId || binding.widevineId !== widevineId)) {
       record.spoofAttempts = (record.spoofAttempts || 0) + 1;
       record.lastSpoofReason = 'WIDEVINE_DRM_MISMATCH';
       record.lastSpoofAt = nowIso;
@@ -139,8 +128,8 @@ export async function verifyLicenseActivation({
       );
     }
 
-    // Even if Widevine & Keystore match, if ANDROID_ID was mutated via HWID Changer, reject & flag!
-    if (binding.androidId && androidId && binding.androidId !== androidId) {
+    // Even if Widevine matches, if ANDROID_ID was mutated via HWID Changer, reject & flag!
+    if (binding.androidId && (!androidId || binding.androidId !== androidId)) {
       record.spoofAttempts = (record.spoofAttempts || 0) + 1;
       record.lastSpoofReason = 'ANDROID_ID_SPOOFED';
       record.lastSpoofAt = nowIso;
@@ -150,6 +139,27 @@ export async function verifyLicenseActivation({
         'HWID_SPOOF_DETECTED',
         'Android ID mutation detected (HWID changer bypass blocked).'
       );
+    }
+
+    // Allow clean APK uninstall + reinstall on the EXACT same physical device
+    // (only when hardwareHash + Widevine/AndroidID anchors verified identically).
+    if (binding.keystorePubKey !== keystorePubKey) {
+      const hasStrongAnchor =
+        (Boolean(binding.widevineId) && binding.widevineId === widevineId) ||
+        (Boolean(binding.androidId) && binding.androidId === androidId);
+      if (!hasStrongAnchor) {
+        record.spoofAttempts = (record.spoofAttempts || 0) + 1;
+        record.lastSpoofReason = `DEVICE_MISMATCH_KEYSTORE (${deviceLabel})`;
+        record.lastSpoofAt = nowIso;
+        await store.setJson(`keys/${key}`, record);
+        return fail(
+          403,
+          'HWID_LOCKED_OTHER_DEVICE',
+          `Strictly locked to 1 device (${binding.deviceLabel}). Another device cannot activate this key.`
+        );
+      }
+      binding.keystorePubKey = keystorePubKey;
+      binding.reinstalledAt = nowIso;
     }
   }
 
@@ -176,6 +186,7 @@ export async function verifyLicenseActivation({
     boundAt: record.hwidBinding.boundAt,
     expiresAt: record.expiresAt || '',
     webhookUrl: record.webhookUrl || '',
+    deltaDriveUrl: deltaDriveUrl || '',
     serverTime: nowMs,
     nonce,
     hardwareHash,

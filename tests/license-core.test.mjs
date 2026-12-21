@@ -119,11 +119,42 @@ test('Strict 1-HWID binds first device, rejects 2nd device, and blocks HWID chan
   });
   assert.equal(res2.statusCode, 403);
   assert.equal(res2.payload.valid, false);
-  assert.equal(res2.payload.code, 'HWID_LOCKED_OTHER_DEVICE');
+  assert.equal(res2.payload.code, 'HWID_LOCKED_DRM_MISMATCH');
 
-  // 3) Same device tries running HWID changer (mutating androidId while keystore/widevine match) -> BLOCKED!
-  const spoofFp = {
+  // 2b) Reinstalling app on the SAME Device 1 (new Keystore keypair, matching DRM/hardware/androidId) MUST SUCCEED
+  // and sync deltaDriveUrl automatically!
+  const dev1Reinstalled = makeDeviceKeypair();
+  const fpReinstall = {
     ...baseFp,
+    keystorePubKey: dev1Reinstalled.publicKey.toString('base64'),
+  };
+  const resReinstall = await verifyLicenseActivation({
+    store,
+    privateKeyRaw: srvPrivB64,
+    deltaDriveUrl: 'https://drive.google.com/drive/folders/test-folder',
+    nowMs: now + 7000,
+    body: {
+      key: record.key,
+      nonce: 'n2b',
+      timestamp: now + 7000,
+      fingerprint: {
+        ...fpReinstall,
+        signature: signDeviceRequest(dev1Reinstalled, {
+          key: record.key,
+          nonce: 'n2b',
+          timestamp: now + 7000,
+          ...fpReinstall,
+        }),
+      },
+    },
+  });
+  assert.equal(resReinstall.statusCode, 200);
+  assert.equal(resReinstall.payload.valid, true);
+  assert.equal(resReinstall.payload.deltaDriveUrl, 'https://drive.google.com/drive/folders/test-folder');
+
+  // 3) Same device tries running HWID changer (mutating androidId while widevine matches) -> BLOCKED!
+  const spoofFp = {
+    ...fpReinstall,
     androidId: 'android-id-spoofed-by-changer',
   };
   const res3 = await verifyLicenseActivation({
@@ -136,7 +167,12 @@ test('Strict 1-HWID binds first device, rejects 2nd device, and blocks HWID chan
       timestamp: now + 9000,
       fingerprint: {
         ...spoofFp,
-        signature: signDeviceRequest(dev1, { key: record.key, nonce: 'n3', timestamp: now + 9000, ...spoofFp }),
+        signature: signDeviceRequest(dev1Reinstalled, {
+          key: record.key,
+          nonce: 'n3',
+          timestamp: now + 9000,
+          ...spoofFp,
+        }),
       },
     },
   });
@@ -144,7 +180,7 @@ test('Strict 1-HWID binds first device, rejects 2nd device, and blocks HWID chan
   assert.equal(res3.payload.valid, false);
   assert.equal(res3.payload.code, 'HWID_SPOOF_DETECTED');
 
-  // 4) Unmodified Device 1 still works!
+  // 4) Unmodified Device 1 (after reinstall) still works!
   const res4 = await verifyLicenseActivation({
     store,
     privateKeyRaw: srvPrivB64,
@@ -154,8 +190,13 @@ test('Strict 1-HWID binds first device, rejects 2nd device, and blocks HWID chan
       nonce: 'n4',
       timestamp: now + 12000,
       fingerprint: {
-        ...baseFp,
-        signature: signDeviceRequest(dev1, { key: record.key, nonce: 'n4', timestamp: now + 12000, ...baseFp }),
+        ...fpReinstall,
+        signature: signDeviceRequest(dev1Reinstalled, {
+          key: record.key,
+          nonce: 'n4',
+          timestamp: now + 12000,
+          ...fpReinstall,
+        }),
       },
     },
   });

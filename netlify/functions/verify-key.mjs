@@ -1,4 +1,4 @@
-import { getLicenseStore } from './lib/store.mjs';
+import { getGlobalConfig, getLicenseStore } from './lib/store.mjs';
 import { verifyLicenseActivation } from './lib/license-core.mjs';
 import { json } from './lib/http.mjs';
 
@@ -13,11 +13,13 @@ export default async (req) => {
   }
 
   const store = getLicenseStore();
+  const config = await getGlobalConfig(store);
   const privateKeyRaw = process.env.LICENSE_PRIVATE_KEY || '';
   const { statusCode, payload } = await verifyLicenseActivation({
     store,
     body,
     privateKeyRaw,
+    deltaDriveUrl: config.deltaDriveUrl || '',
   });
 
   return json(payload, statusCode);
