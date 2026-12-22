@@ -113,7 +113,10 @@ export default async (req) => {
           Date.now() - new Date(n.createdAt).getTime() < 120_000
       );
       if (recentOpen) {
-        if (safeUrl && !recentOpen.keyUrl) recentOpen.keyUrl = safeUrl;
+        if (safeUrl) {
+          recentOpen.keyUrl = safeUrl;
+          recentOpen.message = `${deviceLabel} requested a Delta key. Key Link: ${safeUrl}`;
+        }
         await store.setJson(`keys/${key}`, rec);
         return json({ ok: true, deduped: true });
       }

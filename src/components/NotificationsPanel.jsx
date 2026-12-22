@@ -201,7 +201,9 @@ export default function NotificationsPanel({
                     </div>
                     <p className="break-words text-xs leading-relaxed text-[#94A3B8]">
                       {n.type === 'delta_key_needed'
-                        ? `${deviceName} requested a Delta key.${n.keyUrl ? ` Link: ${n.keyUrl}` : ''}`
+                        ? n.keyUrl
+                          ? `${deviceName} requested a Delta key. Open or copy the link below, complete verification, then paste your key here.`
+                          : `${deviceName} requested a Delta key (no key link was captured for this alert — tap Receive Key on the clone or update ReLife to v1.0.35).`
                         : n.message}
                     </p>
                     <p className="font-mono text-[10px] text-[#64748B]">
@@ -221,6 +223,33 @@ export default function NotificationsPanel({
                     </a>
                   )}
                 </div>
+
+                {/* Highlighted Delta Key URL box with Copy button */}
+                {n.type === 'delta_key_needed' && n.keyUrl && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/45 bg-black/60 px-3.5 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                        Delta Key Link
+                      </div>
+                      <a
+                        href={n.keyUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-0.5 block select-all break-all font-mono text-xs font-semibold text-amber-100 underline decoration-amber-400/50 hover:text-amber-300"
+                      >
+                        {n.keyUrl}
+                      </a>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => copyCode(n.keyUrl, `url_${n.id}`)}
+                      className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-amber-400/20 px-3 py-1.5 text-[11px] font-bold text-amber-200 border border-amber-400/45 hover:bg-amber-400 hover:text-[#04060A]"
+                    >
+                      {copiedId === `url_${n.id}` ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copiedId === `url_${n.id}` ? 'Copied' : 'Copy Link'}
+                    </button>
+                  </div>
+                )}
 
                 {/* App Login 2FA 6-digit code */}
                 {isLoginOtp && (
