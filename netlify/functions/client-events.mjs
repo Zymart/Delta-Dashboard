@@ -1,6 +1,6 @@
-import { getLicenseStore } from './lib/store.mjs';
+import { getKeysForUser, getLicenseStore, saveAccount } from './lib/store.mjs';
 import { sanitizeKeyForClient } from './lib/license-core.mjs';
-import { json, readSessionFromRequest } from './lib/http.mjs';
+import { json, resolveVerifiedSession } from './lib/http.mjs';
 
 const MAX_NOTIFICATIONS = 25;
 
@@ -20,17 +20,28 @@ export default async (req) => {
 
   // Client-authenticated actions (from the ReLife Dashboard Notifications tab)
   if (action === 'submitDeltaKey' || action === 'clearNotifications') {
-    const session = readSessionFromRequest(req);
-    if (!session?.discordId) {
-      return json({ error: 'UNAUTHORIZED', message: 'Sign in with Discord first.' }, 401);
+    const session = await resolveVerifiedSession(req, store);
+    if (!session) {
+      return json({ error: 'UNAUTHORIZED', message: 'Please log in first.' }, 401);
     }
-    const userLink = await store.getJson(`users/${session.discordId}`);
-    if (!userLink?.key) {
-      return json({ error: 'KEY_NOT_FOUND', message: 'No license key linked to this account.' }, 404);
-    }
-    const rec = await store.getJson(`keys/${userLink.key}`);
-    if (!rec) {
-      return json({ error: 'KEY_NOT_FOUND', message: 'License record not found.' }, 404);
+
+    const ownedKeys = await getKeysForUser(store, {
+      accountId: session.accountId,
+      discordId: session.discordId,
+    });
+
+    if (action === 'clearNotifications') {
+      if (session.account) {
+        session.account.notifications = [];
+        await saveAccount(store, session.account);
+      }
+      for (const rec of ownedKeys) {
+        if (Array.isArray(rec.notifications) && rec.notifications.length > 0) {
+          rec.notifications = [];
+          await store.setJson(`keys/${rec.key}`, rec);
+        }
+      }
+      return json({ ok: true });
     }
 
     if (action === 'submitDeltaKey') {
@@ -38,6 +49,20 @@ export default async (req) => {
       if (!cleanKey || cleanKey.length < 4) {
         return json({ error: 'INVALID_KEY', message: 'Enter a valid Delta key.' }, 400);
       }
+      if (ownedKeys.length === 0) {
+        return json({ error: 'KEY_NOT_FOUND', message: 'No license key linked to this account.' }, 404);
+      }
+
+      const targetKeyCode = String(body.licenseKey || '').trim().toUpperCase();
+      const rec =
+        (targetKeyCode && ownedKeys.find((k) => k.key === targetKeyCode)) ||
+        ownedKeys.find((k) =>
+          Array.isArray(k.notifications) &&
+          k.notifications.some((n) => n.type === 'delta_key_needed' && !n.resolved)
+        ) ||
+        ownedKeys.find((k) => k.hwidBinding) ||
+        ownedKeys[0];
+
       rec.pendingDeltaKey = cleanKey.slice(0, 256);
       rec.pendingDeltaKeyAt = nowIso;
       const list = Array.isArray(rec.notifications) ? rec.notifications : [];
@@ -50,16 +75,11 @@ export default async (req) => {
         cloneLabel: '',
         username: '',
         deviceLabel: rec.hwidBinding?.deviceLabel || '',
+        licenseKey: rec.key,
         createdAt: nowIso,
         resolved: true,
       });
       rec.notifications = list.slice(0, MAX_NOTIFICATIONS);
-      await store.setJson(`keys/${rec.key}`, rec);
-      return json({ ok: true, license: sanitizeKeyForClient(rec) });
-    }
-
-    if (action === 'clearNotifications') {
-      rec.notifications = [];
       await store.setJson(`keys/${rec.key}`, rec);
       return json({ ok: true, license: sanitizeKeyForClient(rec) });
     }
@@ -83,7 +103,6 @@ export default async (req) => {
       const keyUrl = String(body.keyUrl || '').trim().slice(0, 600);
       const safeUrl = keyUrl.startsWith('https://') || keyUrl.startsWith('http://') ? keyUrl : '';
       const cloneLabel = String(body.cloneLabel || '').trim().slice(0, 80);
-      const username = String(body.username || '').trim().slice(0, 40);
       const deviceLabel = String(body.deviceLabel || rec.hwidBinding?.deviceLabel || 'Android Device').trim().slice(0, 80);
 
       // Avoid spamming duplicate open alerts within 2 minutes
@@ -108,6 +127,7 @@ export default async (req) => {
         cloneLabel,
         username: '',
         deviceLabel,
+        licenseKey: rec.key,
         createdAt: nowIso,
         resolved: false,
       });
@@ -133,6 +153,7 @@ export default async (req) => {
         cloneLabel: '',
         username: '',
         deviceLabel: rec.hwidBinding?.deviceLabel || '',
+        licenseKey: rec.key,
         createdAt: nowIso,
         resolved: true,
       });

@@ -15,7 +15,9 @@ import {
   Rocket,
   Bot,
   RefreshCw,
+  Timer,
 } from 'lucide-react';
+import { formatCountdown, formatDurationLabel } from '../lib/timeUtils.js';
 
 function compareSemver(a, b) {
   const pa = String(a || '').match(/\d+/g)?.map(Number) || [];
@@ -37,6 +39,7 @@ export default function AdminPanel() {
   const [adminTab, setAdminTab] = useState('keys');
   const [query, setQuery] = useState('');
   const [copiedKey, setCopiedKey] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [newLabel, setNewLabel] = useState('');
   const [newTier, setNewTier] = useState('pro');
@@ -64,7 +67,8 @@ export default function AdminPanel() {
       setAnnouncement(json.config?.announcement || '');
       const savedVer = json.config?.latestAppVersion || '';
       const ghVer = json.githubLatestVersion || '';
-      const autoVer = ghVer && (!savedVer || compareSemver(ghVer, savedVer) > 0) ? ghVer : (savedVer || ghVer);
+      const autoVer =
+        ghVer && (!savedVer || compareSemver(ghVer, savedVer) > 0) ? ghVer : savedVer || ghVer;
       setLatestAppVersion(autoVer);
       setMinAppVersion(json.config?.minAppVersion || '');
       setUpdateNotes(json.config?.updateNotes || '');
@@ -78,6 +82,8 @@ export default function AdminPanel() {
 
   useEffect(() => {
     loadAdmin();
+    const tick = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(tick);
   }, []);
 
   async function postAdmin(payload, msg) {
@@ -200,8 +206,7 @@ export default function AdminPanel() {
                   Push Update All (ReLife OTA)
                 </h3>
                 <p className="mt-0.5 text-xs text-[#94A3B8]">
-                  Works like <code className="font-mono">/updateall</code> — every connected ReLife phone detects the
-                  new version/signal automatically and prompts or forces 1-tap download &amp; install.
+                  Every connected ReLife phone detects the new version/signal automatically and downloads &amp; installs silently.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -406,20 +411,16 @@ export default function AdminPanel() {
             App &lt;-&gt; Website &lt;-&gt; ReLife Discord Bot Architecture
           </h3>
           <p className="text-xs leading-relaxed text-[#94A3B8]">
-            Right now, the <strong>ReLife APK</strong> talks directly to this <strong>Netlify Website</strong>{' '}
-            (<code className="font-mono text-[#F8FAFC]">https://relife-app.netlify.app</code>) for Discord-issued keys,
-            Strict 1-HWID checks, Drive links, and Update All OTA pushes. Your Discord Bot does not hold secrets inside
-            the APK.
+            The <strong>ReLife APK</strong> talks directly to this <strong>Netlify Website</strong>{' '}
+            (<code className="font-mono text-[#F8FAFC]">https://relife-app.netlify.app</code>) for account login + 2FA,
+            Strict 1-HWID checks, Drive links, and Update All OTA pushes.
           </p>
           <div className="rounded-lg border border-white/10 bg-[#04070C] p-4 text-xs text-[#94A3B8] space-y-2">
-            <div className="font-semibold text-[#F8FAFC]">Want your ReLife Bot on Bot-Hosting to control keys/updates too?</div>
+            <div className="font-semibold text-[#F8FAFC]">Bot API Secret Integration</div>
             <div>
               Set <code className="font-mono text-[#86EFAC]">ADMIN_API_SECRET</code> in Netlify Environment Variables, then
-              have your Python bot send{' '}
-              <code className="font-mono text-[#F8FAFC]">POST https://relife-app.netlify.app/api/admin</code> with
-              header <code className="font-mono text-[#F8FAFC]">x-admin-secret</code> and JSON{' '}
-              <code className="font-mono text-[#F8FAFC]">{`{"action":"pushUpdateAll","latestAppVersion":"1.0.2"}`}</code>{' '}
-              or <code className="font-mono text-[#F8FAFC]">{`{"action":"createKey",...}`}</code>.
+              send <code className="font-mono text-[#F8FAFC]">POST https://relife-app.netlify.app/api/admin</code> with
+              header <code className="font-mono text-[#F8FAFC]">x-admin-secret</code>.
             </div>
           </div>
         </div>
@@ -427,47 +428,62 @@ export default function AdminPanel() {
 
       {adminTab === 'keys' && (
         <div className="space-y-4">
-          <div className="rounded-xl border border-white/10 bg-[#0A0E15] p-4">
-            <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-[#F8FAFC]">
-              <Plus className="h-4 w-4 text-[#22C55E]" />
-              Generate Custom Key
-            </h3>
-            <div className="grid gap-2.5 sm:grid-cols-5">
-              <input
-                type="text"
-                value={newLabel}
-                onChange={(e) => setNewLabel(e.target.value)}
-                placeholder="Buyer name / Discord tag"
-                className="sm:col-span-2 rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 text-sm text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
-              />
-              <select
-                value={newTier}
-                onChange={(e) => setNewTier(e.target.value)}
-                className="rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 text-sm text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
-              >
-                <option value="starter">Starter</option>
-                <option value="pro">Pro</option>
-                <option value="owner">Owner</option>
-              </select>
-              <div className="flex gap-2">
+          <div className="rounded-xl border border-white/10 bg-[#0A0E15] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-[#F8FAFC]">
+                <Plus className="h-4 w-4 text-[#22C55E]" />
+                Generate Custom Key
+              </h3>
+              <span className="text-[11px] text-sky-300">
+                Timer only starts when the client first activates the key in the ReLife app.
+              </span>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-5 items-end">
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-[11px] font-medium text-[#94A3B8]">Buyer Label / Discord Tag</label>
                 <input
-                  type="number"
-                  min={1}
-                  max={9}
-                  value={newMaxClones}
-                  onChange={(e) => setNewMaxClones(Number(e.target.value))}
-                  aria-label="Max clones per device"
-                  className="w-1/2 rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 text-sm text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
+                  type="text"
+                  value={newLabel}
+                  onChange={(e) => setNewLabel(e.target.value)}
+                  placeholder="Buyer name / Discord tag"
+                  className="w-full rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 text-sm text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
                 />
-                <input
-                  type="number"
-                  min={0}
-                  value={newDays}
-                  onChange={(e) => setNewDays(Number(e.target.value))}
-                  placeholder="Days"
-                  aria-label="Valid days (0 for lifetime)"
-                  className="w-1/2 rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 text-sm text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
-                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-[#94A3B8]">Plan Tier</label>
+                <select
+                  value={newTier}
+                  onChange={(e) => setNewTier(e.target.value)}
+                  className="w-full rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 text-sm text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
+                >
+                  <option value="starter">Starter</option>
+                  <option value="pro">Pro</option>
+                  <option value="owner">Owner</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[#94A3B8]">Max Clones</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={9}
+                    value={newMaxClones}
+                    onChange={(e) => setNewMaxClones(Number(e.target.value))}
+                    className="w-full rounded-lg border border-white/15 bg-[#04070C] px-2.5 py-2 text-sm text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[#94A3B8]">Timer (Days)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={newDays}
+                    onChange={(e) => setNewDays(Number(e.target.value))}
+                    placeholder="0 = Lifetime"
+                    className="w-full rounded-lg border border-white/15 bg-[#04070C] px-2.5 py-2 text-sm text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
+                  />
+                </div>
               </div>
               <button
                 type="button"
@@ -480,7 +496,7 @@ export default function AdminPanel() {
                       maxClones: newMaxClones,
                       daysValid: newDays,
                     },
-                    'Created new strictly 1-HWID license key.'
+                    `Created 1-HWID key (${formatDurationLabel(newDays)} — starts on first app activation).`
                   )
                 }
                 className="cursor-pointer rounded-lg bg-[#22C55E] px-4 py-2 text-sm font-semibold text-[#0F172A] transition hover:opacity-90"
@@ -511,124 +527,152 @@ export default function AdminPanel() {
                   No matching license keys found.
                 </div>
               )}
-              {keys.map((k) => (
-                <div
-                  key={k.key}
-                  className="flex flex-col gap-3 rounded-lg border border-white/10 bg-[#04070C] p-3.5 md:flex-row md:items-center md:justify-between"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-sm font-bold text-[#F8FAFC]">{k.key}</span>
-                      <button
-                        type="button"
-                        onClick={() => copyText(k.key)}
-                        aria-label={`Copy key ${k.key}`}
-                        className="cursor-pointer rounded border border-white/15 p-1 text-[#94A3B8] transition hover:border-[#22C55E] hover:text-[#22C55E]"
-                      >
-                        {copiedKey === k.key ? (
-                          <Check className="h-3.5 w-3.5 text-[#22C55E]" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                      <span
-                        className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase ${
-                          k.status === 'banned'
-                            ? 'bg-[#EF4444]/15 text-[#FCA5A5]'
-                            : 'bg-[#22C55E]/15 text-[#86EFAC]'
-                        }`}
-                      >
-                        {k.status}
-                      </span>
-                      <span className="whitespace-nowrap rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium uppercase text-[#F8FAFC]">
-                        {k.tier} • {k.maxClones} clones
-                      </span>
-                      {k.spoofAttempts > 0 && (
-                        <span className="whitespace-nowrap rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
-                          {k.spoofAttempts} spoof blocked
+              {keys.map((k) => {
+                const cd = k.expiresAt ? formatCountdown(k.expiresAt, nowMs) : null;
+                return (
+                  <div
+                    key={k.key}
+                    className="flex flex-col gap-3 rounded-lg border border-white/10 bg-[#04070C] p-3.5 md:flex-row md:items-center md:justify-between"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-sm font-bold text-[#F8FAFC]">{k.key}</span>
+                        <button
+                          type="button"
+                          onClick={() => copyText(k.key)}
+                          aria-label={`Copy key ${k.key}`}
+                          className="cursor-pointer rounded border border-white/15 p-1 text-[#94A3B8] transition hover:border-[#22C55E] hover:text-[#22C55E]"
+                        >
+                          {copiedKey === k.key ? (
+                            <Check className="h-3.5 w-3.5 text-[#22C55E]" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                        <span
+                          className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase ${
+                            k.status === 'banned'
+                              ? 'bg-[#EF4444]/15 text-[#FCA5A5]'
+                              : k.status === 'pending_delivery'
+                                ? 'bg-amber-500/15 text-amber-300'
+                                : 'bg-[#22C55E]/15 text-[#86EFAC]'
+                          }`}
+                        >
+                          {k.status}
                         </span>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#94A3B8]">
-                      <span>
-                        User: {k.ownerGlobalName || k.ownerUsername} ({k.ownerDiscordId})
-                      </span>
-                      <span>
-                        HWID:{' '}
-                        {k.hwidBound ? (
-                          <span className="text-[#86EFAC]">
-                            {k.boundDeviceLabel} ({k.hwidPreview})
-                          </span>
-                        ) : (
-                          <span className="text-sky-300">Unbound (1-device slot ready)</span>
-                        )}
-                      </span>
-                      {k.lastSpoofReason && <span className="text-amber-300">Alert: {k.lastSpoofReason}</span>}
-                    </div>
-                  </div>
+                        <span className="whitespace-nowrap rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium uppercase text-[#F8FAFC]">
+                          {k.tier} • {k.maxClones} clones
+                        </span>
 
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        postAdmin(
-                          {
-                            action: 'updateKey',
-                            key: k.key,
-                            tier: k.tier === 'pro' ? 'starter' : 'pro',
-                            maxClones: k.tier === 'pro' ? 4 : 9,
-                          },
-                          `Updated ${k.key} tier.`
-                        )
-                      }
-                      className="cursor-pointer whitespace-nowrap rounded-lg border border-white/15 bg-[#0A0E15] px-2.5 py-1.5 text-xs font-medium text-[#F8FAFC] transition hover:border-[#22C55E]"
-                    >
-                      {k.tier === 'pro' ? 'Set Starter (4)' : 'Upgrade Pro (9)'}
-                    </button>
-                    {k.hwidBound && (
+                        {/* Live Subscription Timer Badge */}
+                        <span
+                          className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[10.5px] font-semibold ${
+                            cd?.expired
+                              ? 'bg-[#EF4444]/15 text-[#FCA5A5]'
+                              : cd?.urgent
+                                ? 'bg-amber-500/15 text-amber-300'
+                                : k.firstActivatedAt && k.expiresAt
+                                  ? 'bg-[#22C55E]/15 text-[#86EFAC]'
+                                  : 'bg-sky-500/15 text-sky-300'
+                          }`}
+                        >
+                          <Timer className="h-3 w-3" />
+                          {k.firstActivatedAt && k.expiresAt
+                            ? cd.expired
+                              ? 'EXPIRED'
+                              : `${cd.label} left`
+                            : Number(k.durationDays || 0) > 0
+                              ? `Starts on first use (${k.durationDays}d)`
+                              : 'Lifetime'}
+                        </span>
+
+                        {k.spoofAttempts > 0 && (
+                          <span className="whitespace-nowrap rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+                            {k.spoofAttempts} spoof blocked
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#94A3B8]">
+                        <span>
+                          User: {k.ownerGlobalName || k.ownerUsername} ({k.ownerDiscordId})
+                        </span>
+                        <span>
+                          HWID:{' '}
+                          {k.hwidBound ? (
+                            <span className="text-[#86EFAC]">
+                              {k.boundDeviceLabel} ({k.hwidPreview})
+                            </span>
+                          ) : (
+                            <span className="text-sky-300">Unbound (1-device slot ready)</span>
+                          )}
+                        </span>
+                        {k.lastSpoofReason && <span className="text-amber-300">Alert: {k.lastSpoofReason}</span>}
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() =>
-                          postAdmin({ action: 'resetHwid', key: k.key }, `Cleared 1-HWID lock on ${k.key}.`)
+                          postAdmin(
+                            {
+                              action: 'updateKey',
+                              key: k.key,
+                              tier: k.tier === 'pro' ? 'starter' : 'pro',
+                              maxClones: k.tier === 'pro' ? 4 : 9,
+                            },
+                            `Updated ${k.key} tier.`
+                          )
                         }
-                        className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-white/15 bg-[#0A0E15] px-2.5 py-1.5 text-xs font-medium text-sky-300 transition hover:border-sky-400"
+                        className="cursor-pointer whitespace-nowrap rounded-lg border border-white/15 bg-[#0A0E15] px-2.5 py-1.5 text-xs font-medium text-[#F8FAFC] transition hover:border-[#22C55E]"
                       >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        Reset HWID
+                        {k.tier === 'pro' ? 'Set Starter (4)' : 'Upgrade Pro (9)'}
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        postAdmin(
-                          {
-                            action: 'updateKey',
-                            key: k.key,
-                            status: k.status === 'banned' ? 'active' : 'banned',
-                          },
-                          k.status === 'banned' ? `Unbanned ${k.key}.` : `Banned ${k.key}.`
-                        )
-                      }
-                      className={`flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-                        k.status === 'banned'
-                          ? 'border-[#22C55E]/60 bg-[#22C55E]/10 text-[#86EFAC]'
-                          : 'border-[#EF4444]/60 bg-[#EF4444]/10 text-[#FCA5A5]'
-                      }`}
-                    >
-                      {k.status === 'banned' ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Ban className="h-3.5 w-3.5" />}
-                      {k.status === 'banned' ? 'Unban' : 'Ban'}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete key ${k.key}`}
-                      onClick={() => postAdmin({ action: 'deleteKey', key: k.key }, `Deleted ${k.key}.`)}
-                      className="cursor-pointer rounded-lg border border-white/15 bg-[#0A0E15] p-1.5 text-[#94A3B8] transition hover:border-[#EF4444] hover:text-[#EF4444]"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                      {k.hwidBound && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            postAdmin({ action: 'resetHwid', key: k.key }, `Cleared 1-HWID lock on ${k.key}.`)
+                          }
+                          className="flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-white/15 bg-[#0A0E15] px-2.5 py-1.5 text-xs font-medium text-sky-300 transition hover:border-sky-400"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          Reset HWID
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          postAdmin(
+                            {
+                              action: 'updateKey',
+                              key: k.key,
+                              status: k.status === 'banned' ? 'active' : 'banned',
+                            },
+                            k.status === 'banned' ? `Unbanned ${k.key}.` : `Banned ${k.key}.`
+                          )
+                        }
+                        className={`flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                          k.status === 'banned'
+                            ? 'border-[#22C55E]/60 bg-[#22C55E]/10 text-[#86EFAC]'
+                            : 'border-[#EF4444]/60 bg-[#EF4444]/10 text-[#FCA5A5]'
+                        }`}
+                      >
+                        {k.status === 'banned' ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Ban className="h-3.5 w-3.5" />}
+                        {k.status === 'banned' ? 'Unban' : 'Ban'}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete key ${k.key}`}
+                        onClick={() => postAdmin({ action: 'deleteKey', key: k.key }, `Deleted ${k.key}.`)}
+                        className="cursor-pointer rounded-lg border border-white/15 bg-[#0A0E15] p-1.5 text-[#94A3B8] transition hover:border-[#EF4444] hover:text-[#EF4444]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>

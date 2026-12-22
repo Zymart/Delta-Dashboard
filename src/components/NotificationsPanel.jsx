@@ -8,27 +8,44 @@ import {
   Trash2,
   Send,
   RefreshCw,
+  ShieldCheck,
+  Copy,
+  Check,
+  ShoppingBag,
+  XCircle,
 } from 'lucide-react';
 
-export default function NotificationsPanel({ license, onUpdated, onRefresh }) {
+export default function NotificationsPanel({
+  notifications = [],
+  pendingDeltaKeyQueued = false,
+  onRefresh,
+}) {
   const [keyDrafts, setKeyDrafts] = useState({});
   const [submittingId, setSubmittingId] = useState('');
   const [clearing, setClearing] = useState(false);
+  const [copiedId, setCopiedId] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
-  const notifications = Array.isArray(license?.notifications) ? license.notifications : [];
-  const openCount = notifications.filter((n) => n.type === 'delta_key_needed' && !n.resolved).length;
-  const queued = Boolean(license?.pendingDeltaKeyQueued);
+  const list = Array.isArray(notifications) ? notifications : [];
+  const openCount = list.filter(
+    (n) => (n.type === 'delta_key_needed' || n.type === 'app_login_code') && !n.resolved
+  ).length;
 
-  async function submitKey(notifId, e) {
+  function copyCode(text, id) {
+    navigator.clipboard.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(''), 1800);
+  }
+
+  async function submitKey(notif, e) {
     e.preventDefault();
-    const clean = String(keyDrafts[notifId] || '').replace(/\s+/g, '');
+    const clean = String(keyDrafts[notif.id] || '').replace(/\s+/g, '');
     if (clean.length < 4) {
       setErr('Please paste a valid Delta key.');
       return;
     }
-    setSubmittingId(notifId);
+    setSubmittingId(notif.id);
     setErr('');
     setMsg('');
     try {
@@ -36,13 +53,17 @@ export default function NotificationsPanel({ license, onUpdated, onRefresh }) {
         method: 'POST',
         credentials: 'include',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ action: 'submitDeltaKey', deltaKey: clean }),
+        body: JSON.stringify({
+          action: 'submitDeltaKey',
+          deltaKey: clean,
+          licenseKey: notif.licenseKey || '',
+        }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.message || json.error || 'Failed to queue Delta key');
-      setKeyDrafts((prev) => ({ ...prev, [notifId]: '' }));
+      setKeyDrafts((prev) => ({ ...prev, [notif.id]: '' }));
       setMsg('Delta key queued! Your device will write it into Delta/.license automatically within ~30s.');
-      if (json.license && onUpdated) onUpdated(json.license);
+      if (onRefresh) onRefresh();
     } catch (ex) {
       setErr(ex.message);
     } finally {
@@ -63,7 +84,7 @@ export default function NotificationsPanel({ license, onUpdated, onRefresh }) {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.message || json.error || 'Failed to clear notifications');
-      if (json.license && onUpdated) onUpdated(json.license);
+      if (onRefresh) onRefresh();
     } catch (ex) {
       setErr(ex.message);
     } finally {
@@ -88,13 +109,13 @@ export default function NotificationsPanel({ license, onUpdated, onRefresh }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Bell className="h-4 w-4 text-amber-400" />
-            <h3 className="text-sm font-bold text-white">Device Notifications</h3>
+            <h3 className="text-sm font-bold text-white">Notifications &amp; Security Codes</h3>
             {openCount > 0 && (
               <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-mono text-[10.5px] font-bold text-amber-300">
                 {openCount} ACTION NEEDED
               </span>
             )}
-            {queued && (
+            {pendingDeltaKeyQueued && (
               <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-300">
                 <Clock className="h-3 w-3" />
                 Key Queued
@@ -110,7 +131,7 @@ export default function NotificationsPanel({ license, onUpdated, onRefresh }) {
               <RefreshCw className="h-3.5 w-3.5" />
               Refresh
             </button>
-            {notifications.length > 0 && (
+            {list.length > 0 && (
               <button
                 type="button"
                 onClick={clearAll}
@@ -125,31 +146,44 @@ export default function NotificationsPanel({ license, onUpdated, onRefresh }) {
         </div>
 
         <div className="mt-4 space-y-3">
-          {notifications.length === 0 && (
+          {list.length === 0 && (
             <div className="relife-subcard rounded-xl p-6 text-center text-xs text-[#94A3B8]">
-              No notifications yet. When a device requests a Delta key, it will appear right here with its key link and input box.
+              No notifications yet. App login verification codes, order approvals, and Delta key requests from your device will appear here automatically.
             </div>
           )}
 
-          {notifications.map((n) => {
+          {list.map((n) => {
+            const isLoginOtp = n.type === 'app_login_code' && !n.resolved && Boolean(n.loginCode);
             const isNeeded = n.type === 'delta_key_needed' && !n.resolved;
-            const isApplied = n.type === 'delta_key_applied';
+            const isApplied = n.type === 'delta_key_applied' || n.type === 'order_approved';
+            const isRejected = n.type === 'order_rejected';
             const deviceName = n.deviceLabel || 'Your Device';
+
             return (
               <div
                 key={n.id}
                 className={`relife-subcard rounded-xl p-4 border space-y-3 ${
-                  isNeeded
-                    ? 'border-amber-400/50 bg-amber-500/[0.06]'
-                    : isApplied
-                      ? 'border-[#22C55E]/35 bg-[#22C55E]/[0.05]'
-                      : 'border-white/10'
+                  isLoginOtp
+                    ? 'border-[#22C55E]/60 bg-[#22C55E]/[0.07]'
+                    : isNeeded
+                      ? 'border-amber-400/50 bg-amber-500/[0.06]'
+                      : isApplied
+                        ? 'border-[#22C55E]/35 bg-[#22C55E]/[0.05]'
+                        : isRejected
+                          ? 'border-[#EF4444]/40 bg-[#EF4444]/[0.05]'
+                          : 'border-white/10'
                 }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      {isApplied ? (
+                      {isLoginOtp ? (
+                        <ShieldCheck className="h-4 w-4 text-[#22C55E]" />
+                      ) : n.type === 'order_approved' ? (
+                        <ShoppingBag className="h-4 w-4 text-[#22C55E]" />
+                      ) : isRejected ? (
+                        <XCircle className="h-4 w-4 text-[#FCA5A5]" />
+                      ) : isApplied ? (
                         <CheckCircle2 className="h-4 w-4 text-[#22C55E]" />
                       ) : isNeeded ? (
                         <KeyRound className="h-4 w-4 text-amber-400" />
@@ -159,9 +193,11 @@ export default function NotificationsPanel({ license, onUpdated, onRefresh }) {
                       <span className="text-xs font-bold text-white">
                         {n.type === 'delta_key_needed' ? `${deviceName} needs a Delta key` : n.title}
                       </span>
-                      <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[#CBD5E1]">
-                        {deviceName}
-                      </span>
+                      {n.deviceLabel && (
+                        <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[#CBD5E1]">
+                          {deviceName}
+                        </span>
+                      )}
                     </div>
                     <p className="break-words text-xs leading-relaxed text-[#94A3B8]">
                       {n.type === 'delta_key_needed'
@@ -172,6 +208,7 @@ export default function NotificationsPanel({ license, onUpdated, onRefresh }) {
                       {n.createdAt ? new Date(n.createdAt).toLocaleString() : ''}
                     </p>
                   </div>
+
                   {n.keyUrl && (
                     <a
                       href={n.keyUrl}
@@ -185,9 +222,31 @@ export default function NotificationsPanel({ license, onUpdated, onRefresh }) {
                   )}
                 </div>
 
+                {/* App Login 2FA 6-digit code */}
+                {isLoginOtp && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#22C55E]/40 bg-black/70 px-4 py-3">
+                    <div>
+                      <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#86EFAC]">
+                        App Login Verification Code
+                      </div>
+                      <div className="mt-0.5 font-mono text-2xl font-extrabold tracking-[0.35em] text-[#22C55E]">
+                        {n.loginCode}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => copyCode(n.loginCode, n.id)}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#22C55E] px-4 py-2 text-xs font-bold text-[#04060A] hover:bg-[#16A34A]"
+                    >
+                      {copiedId === n.id ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copiedId === n.id ? 'Copied' : 'Copy Code'}
+                    </button>
+                  </div>
+                )}
+
                 {/* Put Delta Key input ONLY appears inside an active key-request notification! */}
                 {isNeeded && (
-                  <form onSubmit={(e) => submitKey(n.id, e)} className="flex flex-col gap-2 pt-1 sm:flex-row">
+                  <form onSubmit={(e) => submitKey(n, e)} className="flex flex-col gap-2 pt-1 sm:flex-row">
                     <input
                       type="text"
                       value={keyDrafts[n.id] || ''}

@@ -1,14 +1,17 @@
-import { generateLicenseKey } from './lib/crypto.mjs';
+import { generateLicenseKey, safeEqualHex, sha256Hex } from './lib/crypto.mjs';
 import {
   appendKeyToIndex,
+  attachKeyToUser,
   fetchGithubLatestAppVersion,
+  getAccountById,
   getAllKeyRecords,
   getGlobalConfig,
   getLicenseStore,
+  saveAccount,
   saveGlobalConfig,
 } from './lib/store.mjs';
 import { sanitizeKeyForClient } from './lib/license-core.mjs';
-import { json, readSessionFromRequest } from './lib/http.mjs';
+import { json, resolveVerifiedSession } from './lib/http.mjs';
 
 function compareSemver(a, b) {
   const pa = String(a || '').match(/\d+/g)?.map(Number) || [];
@@ -22,21 +25,20 @@ function compareSemver(a, b) {
   return 0;
 }
 
-function isAuthorizedAdmin(req) {
-  const session = readSessionFromRequest(req);
+async function isAuthorizedAdmin(req, store) {
+  const session = await resolveVerifiedSession(req, store);
   if (session?.isOwner) return true;
 
   const secret = (process.env.ADMIN_API_SECRET || '').trim();
   const headerSecret = (req.headers.get('x-admin-secret') || '').trim();
-  return Boolean(secret && headerSecret && secret === headerSecret);
+  return Boolean(secret && headerSecret && safeEqualHex(sha256Hex(secret), sha256Hex(headerSecret)));
 }
 
 export default async (req) => {
-  if (!isAuthorizedAdmin(req)) {
+  const store = getLicenseStore();
+  if (!(await isAuthorizedAdmin(req, store))) {
     return json({ error: 'FORBIDDEN', message: 'Owner Discord account or valid admin secret required.' }, 403);
   }
-
-  const store = getLicenseStore();
 
   if (req.method === 'GET') {
     const url = new URL(req.url);
@@ -70,13 +72,13 @@ export default async (req) => {
         newKey = generateLicenseKey();
       }
       const now = new Date().toISOString();
-      const daysValid = Number(body.daysValid || 0);
-      const expiresAt =
-        daysValid > 0 ? new Date(Date.now() + daysValid * 86400_000).toISOString() : null;
+      const durationDays = Math.max(0, Math.min(3650, Math.floor(Number(body.daysValid || 0))));
+      const ownerDiscordId = String(body.discordId || 'manual').trim();
 
       const rec = {
         key: newKey,
-        ownerDiscordId: String(body.discordId || 'manual').trim(),
+        ownerAccountId: String(body.accountId || '').trim(),
+        ownerDiscordId,
         ownerUsername: String(body.label || 'Manual Key').trim(),
         ownerGlobalName: String(body.label || 'Manual Key').trim(),
         ownerAvatar: '',
@@ -84,7 +86,9 @@ export default async (req) => {
         maxClones: Math.max(1, Math.min(9, Number(body.maxClones || 9))),
         strictOneHwid: true,
         status: 'active',
-        expiresAt,
+        durationDays,
+        firstActivatedAt: null,
+        expiresAt: null, // Starts only when first activated in the ReLife app!
         createdAt: now,
         lastSeenAt: null,
         hwidBinding: null,
@@ -97,6 +101,13 @@ export default async (req) => {
 
       await store.setJson(`keys/${newKey}`, rec);
       await appendKeyToIndex(store, newKey);
+      if (ownerDiscordId && ownerDiscordId !== 'manual') {
+        await attachKeyToUser(store, {
+          accountId: rec.ownerAccountId,
+          discordId: ownerDiscordId,
+          key: newKey,
+        });
+      }
       return json({ ok: true, license: sanitizeKeyForClient(rec) });
     }
 
@@ -109,8 +120,13 @@ export default async (req) => {
       if (body.maxClones != null) rec.maxClones = Math.max(1, Math.min(9, Number(body.maxClones)));
       if (body.status === 'active' || body.status === 'banned') rec.status = body.status;
       if (body.daysValid != null) {
-        const d = Number(body.daysValid);
-        rec.expiresAt = d > 0 ? new Date(Date.now() + d * 86400_000).toISOString() : null;
+        const d = Math.max(0, Math.min(3650, Math.floor(Number(body.daysValid))));
+        rec.durationDays = d;
+        if (rec.firstActivatedAt) {
+          rec.expiresAt = d > 0 ? new Date(Date.now() + d * 86400_000).toISOString() : null;
+        } else {
+          rec.expiresAt = null;
+        }
       }
       await store.setJson(`keys/${key}`, rec);
       return json({ ok: true, license: sanitizeKeyForClient(rec) });
@@ -135,7 +151,27 @@ export default async (req) => {
       await store.setJson('meta/key_index', index);
       if (rec.ownerDiscordId && rec.ownerDiscordId !== 'manual') {
         const link = await store.getJson(`users/${rec.ownerDiscordId}`);
-        if (link?.key === key) await store.deleteKey(`users/${rec.ownerDiscordId}`);
+        if (link) {
+          const nextKeys = (Array.isArray(link.keys) ? link.keys : link.key ? [link.key] : []).filter(
+            (k) => k !== key
+          );
+          if (nextKeys.length === 0) {
+            await store.deleteKey(`users/${rec.ownerDiscordId}`);
+          } else {
+            await store.setJson(`users/${rec.ownerDiscordId}`, {
+              ...link,
+              key: nextKeys[0],
+              keys: nextKeys,
+            });
+          }
+        }
+      }
+      if (rec.ownerAccountId) {
+        const acc = await getAccountById(store, rec.ownerAccountId);
+        if (acc && Array.isArray(acc.keyIds)) {
+          acc.keyIds = acc.keyIds.filter((k) => k !== key);
+          await saveAccount(store, acc);
+        }
       }
       return json({ ok: true });
     }

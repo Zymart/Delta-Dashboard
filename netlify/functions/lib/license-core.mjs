@@ -55,6 +55,9 @@ export async function verifyLicenseActivation({
   if (record.status === 'banned') {
     return fail(403, 'KEY_BANNED', 'This license key has been revoked by the owner.');
   }
+  if (record.status !== 'active') {
+    return fail(403, 'KEY_NOT_ACTIVE', 'This license key is pending approval and not active yet.');
+  }
 
   if (record.expiresAt && new Date(record.expiresAt).getTime() < nowMs) {
     return fail(403, 'KEY_EXPIRED', 'This license key has expired.');
@@ -94,6 +97,22 @@ export async function verifyLicenseActivation({
 
   const nowIso = new Date(nowMs).toISOString();
   const binding = record.hwidBinding;
+
+  // Activation-Start Subscription Timer:
+  // If this key has `durationDays > 0` and has NEVER been activated in the app before,
+  // start the countdown NOW on first actual device activation!
+  const durationDays = Number(record.durationDays || 0);
+  if (!record.firstActivatedAt) {
+    record.firstActivatedAt = nowIso;
+    if (durationDays > 0 && !record.expiresAt) {
+      record.expiresAt = new Date(nowMs + durationDays * 86400_000).toISOString();
+    }
+  }
+
+  // Re-check expiration after activation-start calculation
+  if (record.expiresAt && new Date(record.expiresAt).getTime() < nowMs) {
+    return fail(403, 'KEY_EXPIRED', 'This license key subscription has expired.');
+  }
 
   if (!binding) {
     record.hwidBinding = {
@@ -185,6 +204,8 @@ export async function verifyLicenseActivation({
     strictOneHwid: true,
     boundDeviceLabel: record.hwidBinding.deviceLabel,
     boundAt: record.hwidBinding.boundAt,
+    durationDays: Number(record.durationDays || 0),
+    firstActivatedAt: record.firstActivatedAt || '',
     expiresAt: record.expiresAt || '',
     webhookUrl: record.webhookUrl || '',
     pendingDeltaKey: record.pendingDeltaKey || '',
@@ -220,7 +241,9 @@ export function sanitizeKeyForClient(rec) {
     maxClones: rec.maxClones,
     strictOneHwid: Boolean(rec.strictOneHwid),
     status: rec.status,
-    expiresAt: rec.expiresAt,
+    durationDays: Number(rec.durationDays || 0),
+    firstActivatedAt: rec.firstActivatedAt || null,
+    expiresAt: rec.expiresAt || null,
     createdAt: rec.createdAt,
     lastSeenAt: rec.lastSeenAt,
     hwidBound: Boolean(rec.hwidBinding),

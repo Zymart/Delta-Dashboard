@@ -12,8 +12,12 @@ import {
   X,
   KeyRound,
   RefreshCw,
+  Sparkles,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { compressImageFile, currencySymbol } from '../lib/imageUtils.js';
+import { formatDurationLabel } from '../lib/timeUtils.js';
 
 const EMPTY_FORM = {
   id: '',
@@ -31,10 +35,20 @@ const EMPTY_FORM = {
   ],
 };
 
+const TIMER_PRESETS = [
+  { label: '7d', days: 7 },
+  { label: '14d', days: 14 },
+  { label: '30d', days: 30 },
+  { label: 'Lifetime', days: 0 },
+];
+
 export default function OwnerProductsPanel({ onProductsChanged }) {
   const [subTab, setSubTab] = useState('products'); // products | queue
   const [products, setProducts] = useState([]);
-  const [currencies, setCurrencies] = useState([{ code: 'PHP', label: 'PHP (Philippine Peso)' }, { code: 'USD', label: 'USD (US Dollar)' }]);
+  const [currencies, setCurrencies] = useState([
+    { code: 'PHP', label: 'PHP (Philippine Peso)' },
+    { code: 'USD', label: 'USD (US Dollar)' },
+  ]);
   const [rates, setRates] = useState({ USD: 1, PHP: 58 });
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -50,10 +64,11 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
   const [receiptPreview, setReceiptPreview] = useState('');
   const [msgDrafts, setMsgDrafts] = useState({});
   const [keyDrafts, setKeyDrafts] = useState({});
-  const [genKeyFlags, setGenKeyFlags] = useState({});
+  const [generatingId, setGeneratingId] = useState('');
+  const [copiedId, setCopiedId] = useState('');
 
-  async function loadAll() {
-    setLoading(true);
+  async function loadAll(silent = false) {
+    if (!silent) setLoading(true);
     setErr('');
     try {
       const [pRes, oRes] = await Promise.all([
@@ -68,17 +83,30 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
         if (pJson.rates) setRates(pJson.rates);
       }
       if (oRes.ok) {
-        setOrders(oJson.orders || []);
+        const list = oJson.orders || [];
+        setOrders(list);
+        // Pre-populate any previously generated key so refreshing keeps it visible
+        setKeyDrafts((prev) => {
+          const next = { ...prev };
+          for (const o of list) {
+            if (o.status === 'pending' && o.generatedKey && !next[o.id]) {
+              next[o.id] = o.generatedKey;
+            }
+          }
+          return next;
+        });
       }
     } catch (e) {
-      setErr(e.message);
+      if (!silent) setErr(e.message);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
   useEffect(() => {
     loadAll();
+    const timer = setInterval(() => loadAll(true), 20_000);
+    return () => clearInterval(timer);
   }, []);
 
   function startNewProduct() {
@@ -105,9 +133,10 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
       relifeTier: p.relifeTier || 'pro',
       relifeDays: Number(p.relifeDays || 0),
       bannerImage: p.bannerImage || '',
-      paymentOptions: Array.isArray(p.paymentOptions) && p.paymentOptions.length > 0
-        ? p.paymentOptions.map((m) => ({ ...m }))
-        : [{ id: `pm_${Date.now()}`, label: 'GCash', mode: 'both', accountDetails: '', qrImage: '' }],
+      paymentOptions:
+        Array.isArray(p.paymentOptions) && p.paymentOptions.length > 0
+          ? p.paymentOptions.map((m) => ({ ...m }))
+          : [{ id: `pm_${Date.now()}`, label: 'GCash', mode: 'both', accountDetails: '', qrImage: '' }],
     });
     setEditing(true);
     setErr('');
@@ -153,7 +182,13 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
       ...prev,
       paymentOptions: [
         ...prev.paymentOptions,
-        { id: `pm_${Date.now()}_${prev.paymentOptions.length}`, label: '', mode: 'both', accountDetails: '', qrImage: '' },
+        {
+          id: `pm_${Date.now()}_${prev.paymentOptions.length}`,
+          label: '',
+          mode: 'both',
+          accountDetails: '',
+          qrImage: '',
+        },
       ],
     }));
   }
@@ -181,8 +216,8 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
       if (!res.ok) throw new Error(json.error || 'Failed to save product');
       setProducts(json.products || []);
       setEditing(false);
-      setNotice('Product saved!');
-      if (onProductsChanged) onProductsChanged(json.products || []);
+      setNotice('Product saved! Any stock increase is now announced on the Products page.');
+      if (onProductsChanged) onProductsChanged(json.products || [], json.stockFeed);
     } catch (ex) {
       setErr(ex.message);
     } finally {
@@ -204,7 +239,7 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
       if (!res.ok) throw new Error(json.error || 'Failed to delete product');
       setProducts(json.products || []);
       setNotice('Product deleted.');
-      if (onProductsChanged) onProductsChanged(json.products || []);
+      if (onProductsChanged) onProductsChanged(json.products || [], json.stockFeed);
     } catch (ex) {
       setErr(ex.message);
     }
@@ -222,6 +257,43 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
     }
   }
 
+  async function generateKeyForOrder(order) {
+    setGeneratingId(order.id);
+    setErr('');
+    setNotice('');
+    try {
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          action: 'generateOrderKey',
+          orderId: order.id,
+          durationDays: Number(order.relifeDays || 0),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to generate key');
+      const mintedKey = json.key;
+      setKeyDrafts((prev) => ({ ...prev, [order.id]: mintedKey }));
+      setMsgDrafts((prev) => {
+        const cur = prev[order.id] || '';
+        if (cur.includes(mintedKey)) return prev;
+        const durationTxt = formatDurationLabel(json.durationDays);
+        const autoMsg = `Thank you for your order!\nYour ReLife Key (${durationTxt}, starts on first app activation): ${mintedKey}`;
+        return { ...prev, [order.id]: cur ? `${cur}\n${autoMsg}` : autoMsg };
+      });
+      setNotice(
+        `Generated 1-user key ${mintedKey} for ${order.discordGlobalName || order.discordUsername} (locked until you click Approve & Send).`
+      );
+      await loadAll(true);
+    } catch (ex) {
+      setErr(ex.message);
+    } finally {
+      setGeneratingId('');
+    }
+  }
+
   async function reviewOrder(order, action) {
     setErr('');
     setNotice('');
@@ -234,26 +306,32 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
           action,
           orderId: order.id,
           ownerMessage: msgDrafts[order.id] || '',
-          deliveredKey: keyDrafts[order.id] || '',
-          generateRelifeKey: Boolean(genKeyFlags[order.id]),
+          deliveredKey: keyDrafts[order.id] || order.generatedKey || '',
+          generateRelifeKey: Boolean(order.includeRelifeSub && (order.generatedKey || keyDrafts[order.id])),
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Action failed');
       setNotice(
         action === 'approveOrder'
-          ? `Approved ${order.id} and sent delivery to buyer's Orders tab!`
+          ? `Approved ${order.id} — key activated & sent to buyer's Orders + My Keys tabs!`
           : `Rejected ${order.id}.`
       );
       await loadAll();
       if (onProductsChanged) {
         const pRes = await fetch('/api/products', { credentials: 'include' });
         const pJson = await pRes.json();
-        if (pRes.ok) onProductsChanged(pJson.products || []);
+        if (pRes.ok) onProductsChanged(pJson.products || [], pJson.stockFeed);
       }
     } catch (ex) {
       setErr(ex.message);
     }
+  }
+
+  function copyKey(text, id) {
+    navigator.clipboard.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(''), 1800);
   }
 
   const pendingCount = orders.filter((o) => o.status === 'pending').length;
@@ -296,9 +374,11 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
           >
             Order Queue
             {pendingCount > 0 && (
-              <span className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
-                subTab === 'queue' ? 'bg-[#04060A] text-[#86EFAC]' : 'bg-amber-500/20 text-amber-300'
-              }`}>
+              <span
+                className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                  subTab === 'queue' ? 'bg-[#04060A] text-[#86EFAC]' : 'bg-amber-500/20 text-amber-300'
+                }`}
+              >
                 {pendingCount}
               </span>
             )}
@@ -318,7 +398,7 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
           )}
           <button
             type="button"
-            onClick={loadAll}
+            onClick={() => loadAll(false)}
             className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-[#04070C] px-3 py-1.5 text-xs font-medium text-[#94A3B8] hover:border-[#22C55E] hover:text-white"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-[#22C55E]' : ''}`} />
@@ -363,7 +443,7 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
                 type="text"
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
-                placeholder="e.g. ReLife Pro Monthly"
+                placeholder="e.g. ReLife Monthly"
                 className="relife-subcard mt-1.5 w-full rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-[#22C55E] focus:outline-none"
               />
             </div>
@@ -383,7 +463,8 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
             <div className="grid grid-cols-3 gap-2 sm:col-span-2">
               <div className="col-span-2">
                 <label className="text-xs font-semibold text-[#CBD5E1]">
-                  Price * {previewPriceNum > 0 && form.currency !== 'USD' && (
+                  Price *{' '}
+                  {previewPriceNum > 0 && form.currency !== 'USD' && (
                     <span className="ml-2 font-mono text-sky-300">≈ ${previewUsd.toFixed(2)} USD</span>
                   )}
                 </label>
@@ -406,7 +487,9 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
                   className="relife-subcard mt-1.5 w-full rounded-xl px-3 py-2.5 text-sm text-white focus:border-[#22C55E] focus:outline-none"
                 >
                   {currencies.map((c) => (
-                    <option key={c.code} value={c.code} className="bg-[#0A0E15]">{c.code}</option>
+                    <option key={c.code} value={c.code} className="bg-[#0A0E15]">
+                      {c.code}
+                    </option>
                   ))}
                 </select>
               </div>
@@ -423,7 +506,8 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
               />
             </div>
 
-            <div className="sm:col-span-2 relife-subcard rounded-xl p-4 space-y-3">
+            {/* Clearly Labeled ReLife Subscription & Activation-Start Timer */}
+            <div className="sm:col-span-2 relife-subcard rounded-xl p-4 space-y-3 border border-white/10">
               <label className="flex cursor-pointer items-center gap-2.5 text-xs font-bold text-white">
                 <input
                   type="checkbox"
@@ -433,24 +517,67 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
                 />
                 Include ReLife Subscription (1-HWID License Key)
               </label>
+
               {form.includeRelifeSub && (
-                <div className="grid grid-cols-2 gap-3">
-                  <select
-                    value={form.relifeTier}
-                    onChange={(e) => setForm({ ...form, relifeTier: e.target.value })}
-                    className="rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-xs text-white"
-                  >
-                    <option value="starter">Starter (4 clones)</option>
-                    <option value="pro">Pro (9 clones)</option>
-                  </select>
-                  <input
-                    type="number"
-                    min={0}
-                    value={form.relifeDays}
-                    onChange={(e) => setForm({ ...form, relifeDays: Number(e.target.value) })}
-                    placeholder="Days (0 = lifetime)"
-                    className="rounded-lg border border-white/15 bg-black/60 px-3 py-2 font-mono text-xs text-white"
-                  />
+                <div className="space-y-3 pt-1">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#94A3B8]">
+                        Plan Tier / Clone Limit
+                      </label>
+                      <select
+                        value={form.relifeTier}
+                        onChange={(e) => setForm({ ...form, relifeTier: e.target.value })}
+                        className="mt-1.5 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-xs text-white focus:border-[#22C55E] focus:outline-none"
+                      >
+                        <option value="starter">Starter (4 clones)</option>
+                        <option value="pro">Pro (9 clones)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="block text-[11px] font-semibold text-[#94A3B8]">
+                          Subscription Timer (Days, 0 = Lifetime)
+                        </label>
+                        <span className="font-mono text-[10.5px] font-bold text-[#86EFAC]">
+                          {formatDurationLabel(form.relifeDays)}
+                        </span>
+                      </div>
+                      <input
+                        type="number"
+                        min={0}
+                        max={3650}
+                        value={form.relifeDays}
+                        onChange={(e) => setForm({ ...form, relifeDays: Math.max(0, Number(e.target.value)) })}
+                        placeholder="e.g. 7, 14, 30, or 0 for Lifetime"
+                        className="mt-1.5 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 font-mono text-xs text-white focus:border-[#22C55E] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10.5px] text-[#64748B]">Quick Timer:</span>
+                      {TIMER_PRESETS.map((p) => (
+                        <button
+                          key={p.label}
+                          type="button"
+                          onClick={() => setForm({ ...form, relifeDays: p.days })}
+                          className={`cursor-pointer rounded-md border px-2 py-0.5 font-mono text-[10.5px] font-semibold transition ${
+                            Number(form.relifeDays) === p.days
+                              ? 'border-[#22C55E] bg-[#22C55E]/20 text-[#86EFAC]'
+                              : 'border-white/12 bg-black/40 text-[#94A3B8] hover:text-white'
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+                    <span className="text-[10.5px] text-sky-300">
+                      Timer starts ONLY when buyer first uses the key in the ReLife app.
+                    </span>
+                  </div>
                 </div>
               )}
             </div>
@@ -561,10 +688,18 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
                 )}
               </div>
               <div className="p-4 space-y-2">
-                <div className="font-bold text-white text-sm truncate">{p.name}</div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-bold text-white text-sm truncate">{p.name}</div>
+                  {p.includeRelifeSub && (
+                    <span className="shrink-0 rounded bg-[#22C55E]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#86EFAC]">
+                      {formatDurationLabel(p.relifeDays)}
+                    </span>
+                  )}
+                </div>
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-mono font-bold text-[#22C55E]">
-                    {currencySymbol(p.currency)}{Number(p.price).toLocaleString()} {p.currency}
+                    {currencySymbol(p.currency)}
+                    {Number(p.price).toLocaleString()} {p.currency}
                     {p.currency !== 'USD' ? ` ($${Number(p.priceUsd || 0).toFixed(2)})` : ''}
                   </span>
                   <span className="font-mono text-[#CBD5E1]">Stock: {p.stock}</span>
@@ -602,6 +737,7 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
           {orders.map((o) => {
             const sym = currencySymbol(o.currency);
             const isPending = o.status === 'pending';
+            const mintedKey = keyDrafts[o.id] || o.generatedKey || '';
             return (
               <div
                 key={o.id}
@@ -626,18 +762,44 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
                               : 'bg-[#EF4444]/15 text-[#FCA5A5]'
                         }`}
                       >
-                        {isPending ? <Clock className="h-3 w-3" /> : o.status === 'approved' ? <CheckCircle2 className="h-3 w-3" /> : <XCircle className="h-3 w-3" />}
+                        {isPending ? (
+                          <Clock className="h-3 w-3" />
+                        ) : o.status === 'approved' ? (
+                          <CheckCircle2 className="h-3 w-3" />
+                        ) : (
+                          <XCircle className="h-3 w-3" />
+                        )}
                         {o.status}
                       </span>
+                      {o.includeRelifeSub && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#22C55E]/40 bg-[#22C55E]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[#86EFAC]">
+                          <KeyRound className="h-3 w-3" />
+                          ReLife Sub • {formatDurationLabel(o.relifeDays)}
+                        </span>
+                      )}
                     </div>
                     <div className="text-sm font-bold text-white">
                       {o.productName} × {o.quantity}
                     </div>
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#94A3B8]">
-                      <span>Buyer: <strong className="text-white">{o.discordGlobalName || o.discordUsername}</strong> ({o.discordId})</span>
-                      <span>Total: <strong className="font-mono text-[#22C55E]">{sym}{Number(o.totalPrice).toLocaleString()} {o.currency}</strong> (≈ ${Number(o.totalPriceUsd || 0).toFixed(2)})</span>
-                      <span>Via: <strong className="text-[#CBD5E1]">{o.paymentMethodLabel}</strong></span>
-                      <span>Ref: <strong className="font-mono text-sky-300">{o.referenceNo}</strong></span>
+                      <span>
+                        Buyer: <strong className="text-white">{o.discordGlobalName || o.discordUsername}</strong> ({o.discordId})
+                        {o.buyerEmail ? ` • ${o.buyerEmail}` : ''}
+                      </span>
+                      <span>
+                        Total:{' '}
+                        <strong className="font-mono text-[#22C55E]">
+                          {sym}
+                          {Number(o.totalPrice).toLocaleString()} {o.currency}
+                        </strong>{' '}
+                        (≈ ${Number(o.totalPriceUsd || 0).toFixed(2)})
+                      </span>
+                      <span>
+                        Via: <strong className="text-[#CBD5E1]">{o.paymentMethodLabel}</strong>
+                      </span>
+                      <span>
+                        Ref: <strong className="font-mono text-sky-300">{o.referenceNo}</strong>
+                      </span>
                     </div>
                     <div className="font-mono text-[10px] text-[#64748B]">
                       {new Date(o.createdAt).toLocaleString()}
@@ -656,36 +818,67 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
                 </div>
 
                 {isPending ? (
-                  <div className="relife-subcard rounded-xl p-3.5 space-y-2.5">
+                  <div className="relife-subcard rounded-xl p-3.5 space-y-3">
                     {o.includeRelifeSub && (
-                      <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#86EFAC]">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(genKeyFlags[o.id])}
-                          onChange={(e) => setGenKeyFlags({ ...genKeyFlags, [o.id]: e.target.checked })}
-                          className="h-4 w-4 accent-[#22C55E]"
-                        />
-                        <KeyRound className="h-3.5 w-3.5" />
-                        Auto-generate 1-HWID ReLife Key bound to buyer&apos;s Discord
-                      </label>
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#22C55E]/30 bg-[#22C55E]/[0.06] px-3 py-2.5">
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="text-xs font-bold text-[#86EFAC]">
+                            1-User ReLife Key ({formatDurationLabel(o.relifeDays)} • starts on first app login)
+                          </div>
+                          {mintedKey ? (
+                            <div className="flex items-center gap-2">
+                              <code className="font-mono text-xs font-bold text-white">{mintedKey}</code>
+                              <button
+                                type="button"
+                                onClick={() => copyKey(mintedKey, o.id)}
+                                className="cursor-pointer rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-white hover:bg-[#22C55E] hover:text-[#04060A]"
+                              >
+                                {copiedId === o.id ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-[#94A3B8]">
+                              Click Generate Key to mint a locked 1-user key &amp; insert it into your delivery message.
+                            </div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={generatingId === o.id}
+                          onClick={() => generateKeyForOrder(o)}
+                          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#22C55E] px-3.5 py-2 text-xs font-bold text-[#04060A] hover:bg-[#16A34A] disabled:opacity-50"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          {generatingId === o.id
+                            ? 'Generating...'
+                            : mintedKey
+                              ? 'Insert Generated Key'
+                              : 'Generate Key'}
+                        </button>
+                      </div>
                     )}
-                    {!genKeyFlags[o.id] && (
-                      <input
-                        type="text"
-                        value={keyDrafts[o.id] || ''}
-                        onChange={(e) => setKeyDrafts({ ...keyDrafts, [o.id]: e.target.value })}
-                        placeholder="Key / Credential to deliver (optional)"
-                        className="w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 font-mono text-xs text-white"
-                      />
-                    )}
+
+                    <input
+                      type="text"
+                      value={keyDrafts[o.id] || ''}
+                      onChange={(e) => setKeyDrafts({ ...keyDrafts, [o.id]: e.target.value })}
+                      placeholder={
+                        o.includeRelifeSub
+                          ? 'Generated ReLife Key (auto-filled when you click Generate Key)'
+                          : 'Key / Credential to deliver (optional)'
+                      }
+                      className="w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 font-mono text-xs text-white focus:border-[#22C55E] focus:outline-none"
+                    />
+
                     <textarea
-                      rows={2}
+                      rows={3}
                       value={msgDrafts[o.id] || ''}
                       onChange={(e) => setMsgDrafts({ ...msgDrafts, [o.id]: e.target.value })}
-                      placeholder="Message to send to buyer's Orders tab (instructions, notes, etc.)"
-                      className="w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-xs text-white"
+                      placeholder="Message to send to buyer's Orders tab (include key, instructions, notes...)"
+                      className="w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-xs text-white focus:border-[#22C55E] focus:outline-none"
                     />
-                    <div className="flex gap-2">
+
+                    <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
                         onClick={() => reviewOrder(o, 'approveOrder')}
@@ -707,8 +900,12 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
                 ) : (
                   (o.deliveredKey || o.ownerMessage) && (
                     <div className="relife-subcard rounded-xl p-3 text-xs space-y-1">
-                      {o.deliveredKey && <div className="font-mono font-bold text-[#22C55E]">Key: {o.deliveredKey}</div>}
-                      {o.ownerMessage && <div className="text-[#CBD5E1]">{o.ownerMessage}</div>}
+                      {o.deliveredKey && (
+                        <div className="font-mono font-bold text-[#22C55E]">Key: {o.deliveredKey}</div>
+                      )}
+                      {o.ownerMessage && (
+                        <div className="whitespace-pre-wrap text-[#CBD5E1]">{o.ownerMessage}</div>
+                      )}
                     </div>
                   )
                 )}
@@ -731,7 +928,11 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
             >
               <X className="h-4 w-4" />
             </button>
-            <img src={receiptPreview} alt="Payment receipt" className="max-h-[85vh] rounded-xl border border-white/20 object-contain" />
+            <img
+              src={receiptPreview}
+              alt="Payment receipt"
+              className="max-h-[85vh] rounded-xl border border-white/20 object-contain"
+            />
           </div>
         </div>
       )}

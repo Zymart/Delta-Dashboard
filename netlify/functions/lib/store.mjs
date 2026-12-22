@@ -124,6 +124,102 @@ export async function markRefUsed(store, refHash, orderId) {
   await store.setJson(`used_refs/${refHash}`, { orderId, createdAt: new Date().toISOString() });
 }
 
+export async function getStockFeed(store) {
+  const data = await store.getJson('meta/stock_feed');
+  return Array.isArray(data?.events) ? data.events : [];
+}
+
+export async function appendStockFeed(store, event) {
+  const events = await getStockFeed(store);
+  events.unshift({
+    id: `sf_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+    ...event,
+    createdAt: new Date().toISOString(),
+  });
+  await store.setJson('meta/stock_feed', { events: events.slice(0, 12) });
+}
+
+// --- Hardened User Account Store (Gmail + Password + Mandatory Discord + Multi-Key) ---
+export async function getAccountById(store, accountId) {
+  if (!accountId) return null;
+  return await store.getJson(`accounts/${accountId}`);
+}
+
+export async function saveAccount(store, account) {
+  await store.setJson(`accounts/${account.id}`, account);
+  return account;
+}
+
+export async function getAccountByEmailHash(store, emailHash) {
+  const link = await store.getJson(`email_index/${emailHash}`);
+  if (!link?.accountId) return null;
+  return await getAccountById(store, link.accountId);
+}
+
+export async function getAccountByDiscordId(store, discordId) {
+  if (!discordId) return null;
+  const link = await store.getJson(`discord_index/${discordId}`);
+  if (!link?.accountId) return null;
+  return await getAccountById(store, link.accountId);
+}
+
+export async function getKeysForUser(store, { accountId = '', discordId = '' } = {}) {
+  const keyCodes = new Set();
+  if (accountId) {
+    const acc = await getAccountById(store, accountId);
+    if (Array.isArray(acc?.keyIds)) acc.keyIds.forEach((k) => keyCodes.add(k));
+  }
+  if (discordId) {
+    const link = await store.getJson(`users/${discordId}`);
+    if (link?.key) keyCodes.add(link.key);
+    if (Array.isArray(link?.keys)) link.keys.forEach((k) => keyCodes.add(k));
+  }
+  const out = [];
+  for (const code of keyCodes) {
+    const rec = await store.getJson(`keys/${code}`);
+    if (rec) out.push(rec);
+  }
+  return out.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+}
+
+export async function attachKeyToUser(store, { accountId = '', discordId = '', key }) {
+  if (!key) return;
+  if (accountId) {
+    const acc = await getAccountById(store, accountId);
+    if (acc) {
+      const list = Array.isArray(acc.keyIds) ? acc.keyIds : [];
+      if (!list.includes(key)) {
+        list.unshift(key);
+        acc.keyIds = list;
+        await saveAccount(store, acc);
+      }
+    }
+  }
+  if (discordId) {
+    const link = (await store.getJson(`users/${discordId}`)) || {};
+    const list = Array.isArray(link.keys) ? link.keys : link.key ? [link.key] : [];
+    if (!list.includes(key)) list.unshift(key);
+    await store.setJson(`users/${discordId}`, {
+      ...link,
+      key: list[0],
+      keys: list,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+}
+
+export async function appendAccountNotification(store, { accountId = '', discordId = '', notification }) {
+  const MAX_NOTIFS = 30;
+  let acc = accountId ? await getAccountById(store, accountId) : null;
+  if (!acc && discordId) acc = await getAccountByDiscordId(store, discordId);
+  if (acc) {
+    const list = Array.isArray(acc.notifications) ? acc.notifications : [];
+    list.unshift(notification);
+    acc.notifications = list.slice(0, MAX_NOTIFS);
+    await saveAccount(store, acc);
+  }
+}
+
 export async function appendKeyToIndex(store, key) {
   const index = (await store.getJson('meta/key_index')) || { keys: [] };
   if (!index.keys.includes(key)) {
@@ -193,68 +289,26 @@ export async function saveGlobalConfig(store, patch) {
   return next;
 }
 
-export async function ensureDiscordUserKey(store, profile) {
+/**
+ * Looks up a Discord user's existing keys WITHOUT issuing a free key!
+ * Non-owners start with 0 keys and must purchase a product or receive a key from the owner.
+ */
+export async function lookupDiscordUserAccess(store, profile) {
   const ownerIds = getOwnerDiscordIds();
   const isOwner = ownerIds.has(String(profile.id));
-  const userLink = await store.getJson(`users/${profile.id}`);
-
-  if (userLink && userLink.key) {
-    const existing = await store.getJson(`keys/${userLink.key}`);
-    if (existing) {
-      let changed = false;
-      if (existing.ownerUsername !== profile.username) {
-        existing.ownerUsername = profile.username;
-        changed = true;
-      }
-      if (existing.ownerGlobalName !== (profile.global_name || profile.username)) {
-        existing.ownerGlobalName = profile.global_name || profile.username;
-        changed = true;
-      }
-      if (existing.ownerAvatar !== (profile.avatar || '')) {
-        existing.ownerAvatar = profile.avatar || '';
-        changed = true;
-      }
-      if (isOwner && existing.tier !== 'owner') {
-        existing.tier = 'owner';
-        existing.maxClones = 9;
-        changed = true;
-      }
-      if (changed) {
-        await store.setJson(`keys/${existing.key}`, existing);
-      }
-      return { record: existing, newlyProvisioned: false, isOwner };
+  const keys = await getKeysForUser(store, { discordId: String(profile.id) });
+  // Keep profile metadata synced on existing keys
+  for (const rec of keys) {
+    let changed = false;
+    if (rec.ownerUsername !== profile.username) {
+      rec.ownerUsername = profile.username;
+      changed = true;
     }
+    if (rec.ownerGlobalName !== (profile.global_name || profile.username)) {
+      rec.ownerGlobalName = profile.global_name || profile.username;
+      changed = true;
+    }
+    if (changed) await store.setJson(`keys/${rec.key}`, rec);
   }
-
-  let newKey = generateLicenseKey();
-  while (await store.getJson(`keys/${newKey}`)) {
-    newKey = generateLicenseKey();
-  }
-
-  const now = new Date().toISOString();
-  const record = {
-    key: newKey,
-    ownerDiscordId: String(profile.id),
-    ownerUsername: profile.username,
-    ownerGlobalName: profile.global_name || profile.username,
-    ownerAvatar: profile.avatar || '',
-    tier: isOwner ? 'owner' : 'starter',
-    maxClones: isOwner ? 9 : 4,
-    strictOneHwid: true,
-    status: 'active',
-    expiresAt: null,
-    createdAt: now,
-    lastSeenAt: null,
-    hwidBinding: null,
-    spoofAttempts: 0,
-    lastSpoofReason: '',
-    lastSpoofAt: null,
-    telemetry: null,
-    webhookUrl: '',
-  };
-
-  await store.setJson(`keys/${newKey}`, record);
-  await store.setJson(`users/${profile.id}`, { key: newKey, createdAt: now });
-  await appendKeyToIndex(store, newKey);
-  return { record, newlyProvisioned: true, isOwner };
+  return { keys, primaryKey: keys[0] || null, isOwner };
 }

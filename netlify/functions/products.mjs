@@ -1,35 +1,47 @@
 import crypto from 'node:crypto';
-import { getLicenseStore, getProducts, saveProducts } from './lib/store.mjs';
+import {
+  appendStockFeed,
+  getLicenseStore,
+  getProducts,
+  getStockFeed,
+  saveProducts,
+} from './lib/store.mjs';
 import { convertToUsd, getUsdRates, SUPPORTED_CURRENCIES } from './lib/fx.mjs';
-import { validateImageDataUrl } from './lib/crypto.mjs';
-import { json, readSessionFromRequest } from './lib/http.mjs';
+import { safeEqualHex, sha256Hex, validateImageDataUrl } from './lib/crypto.mjs';
+import { json, resolveVerifiedSession } from './lib/http.mjs';
 
-function isAuthorizedOwner(req) {
-  const session = readSessionFromRequest(req);
+async function isAuthorizedOwner(req, store) {
+  const session = await resolveVerifiedSession(req, store);
   if (session?.isOwner) return true;
   const secret = (process.env.ADMIN_API_SECRET || '').trim();
   const hdr = (req.headers.get('x-admin-secret') || '').trim();
-  return Boolean(secret && hdr && secret === hdr);
+  return Boolean(secret && hdr && safeEqualHex(sha256Hex(secret), sha256Hex(hdr)));
 }
 
 export default async (req) => {
   const store = getLicenseStore();
 
   if (req.method === 'GET') {
-    const [items, rates] = await Promise.all([getProducts(store), getUsdRates()]);
+    const [items, rates, stockFeed] = await Promise.all([
+      getProducts(store),
+      getUsdRates(),
+      getStockFeed(store),
+    ]);
     // Re-compute USD equivalents freshly server-side
     const enriched = items.map((p) => {
       const code = String(p.currency || 'USD').toUpperCase();
       const rate = Number(rates[code] || 1);
       const priceUsd =
-        code === 'USD' ? Math.round(Number(p.price || 0) * 100) / 100 : Math.round((Number(p.price || 0) / (rate || 1)) * 100) / 100;
+        code === 'USD'
+          ? Math.round(Number(p.price || 0) * 100) / 100
+          : Math.round((Number(p.price || 0) / (rate || 1)) * 100) / 100;
       return { ...p, priceUsd };
     });
-    return json({ products: enriched, currencies: SUPPORTED_CURRENCIES, rates });
+    return json({ products: enriched, stockFeed, currencies: SUPPORTED_CURRENCIES, rates });
   }
 
   if (req.method === 'POST') {
-    if (!isAuthorizedOwner(req)) {
+    if (!(await isAuthorizedOwner(req, store))) {
       return json({ error: 'FORBIDDEN', message: 'Owner access required.' }, 403);
     }
 
@@ -45,7 +57,7 @@ export default async (req) => {
       const id = String(body.id || '').trim();
       const next = items.filter((p) => p.id !== id);
       await saveProducts(store, next);
-      return json({ ok: true, products: next });
+      return json({ ok: true, products: next, stockFeed: await getStockFeed(store) });
     }
 
     if (action === 'saveProduct') {
@@ -103,6 +115,7 @@ export default async (req) => {
       const nowIso = new Date().toISOString();
       const existingId = String(input.id || '').trim();
       const existingIdx = existingId ? items.findIndex((p) => p.id === existingId) : -1;
+      const prevStock = existingIdx >= 0 ? Number(items[existingIdx].stock || 0) : 0;
 
       const product = {
         id: existingIdx >= 0 ? existingId : `prod_${crypto.randomBytes(6).toString('hex')}`,
@@ -124,12 +137,38 @@ export default async (req) => {
 
       if (existingIdx >= 0) {
         items[existingIdx] = product;
+        if (stock > prevStock) {
+          const added = stock - prevStock;
+          await appendStockFeed(store, {
+            kind: 'restock',
+            productId: product.id,
+            productName: product.name,
+            delta: added,
+            stock,
+            message: `${product.name} got stock x${added} (${stock} available)`,
+          });
+        }
       } else {
         items.unshift(product);
+        if (stock > 0) {
+          await appendStockFeed(store, {
+            kind: 'new_product',
+            productId: product.id,
+            productName: product.name,
+            delta: stock,
+            stock,
+            message: `${product.name} got stock x${stock}`,
+          });
+        }
       }
 
       await saveProducts(store, items);
-      return json({ ok: true, product, products: items });
+      return json({
+        ok: true,
+        product,
+        products: items,
+        stockFeed: await getStockFeed(store),
+      });
     }
 
     return json({ error: 'UNKNOWN_ACTION' }, 400);

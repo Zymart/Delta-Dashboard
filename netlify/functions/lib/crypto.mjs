@@ -24,6 +24,54 @@ export function hashRefNo(raw) {
   return crypto.createHash('sha256').update(`relife_ref_v1:${norm}`).digest('hex');
 }
 
+export function sha256Hex(raw) {
+  return crypto.createHash('sha256').update(String(raw || '')).digest('hex');
+}
+
+export function normalizeEmail(raw) {
+  return String(raw || '').trim().toLowerCase();
+}
+
+export function emailKeyHash(email) {
+  return sha256Hex(`relife_email_v1:${normalizeEmail(email)}`);
+}
+
+/**
+ * Cryptographic scrypt password hashing with unique 16-byte salt (memory-hard, resistant to brute force).
+ */
+export function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(password), salt, 64, { N: 16384, r: 8, p: 1 }).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+export function verifyPassword(password, stored) {
+  if (!password || !stored || typeof stored !== 'string') return false;
+  const parts = stored.split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, expectedHex] = parts;
+  try {
+    const actual = crypto.scryptSync(String(password), salt, 64, { N: 16384, r: 8, p: 1 });
+    const expected = Buffer.from(expectedHex, 'hex');
+    return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
+}
+
+export function generateSixDigitCode() {
+  return String(crypto.randomInt(100000, 1000000));
+}
+
+export function safeEqualHex(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Strictly validates a base64 image Data URL (`png` / `jpeg` / `webp`) against magic bytes & size cap.
  * Prevents SVG/HTML XSS uploads or oversized payloads.

@@ -1,11 +1,17 @@
 import { makeCookie, parseCookies, signSession } from './lib/crypto.mjs';
-import { ensureDiscordUserKey, getLicenseStore, getSessionSecret } from './lib/store.mjs';
-import { getOrigin, isHttpsRequest } from './lib/http.mjs';
+import {
+  getAccountByDiscordId,
+  getLicenseStore,
+  getSessionSecret,
+  lookupDiscordUserAccess,
+  saveAccount,
+} from './lib/store.mjs';
+import { getOrigin, isHttpsRequest, resolveVerifiedSession } from './lib/http.mjs';
 
 function redirectWithError(origin, code) {
   return new Response(null, {
     status: 302,
-    headers: { location: `${origin}/?auth_error=${encodeURIComponent(code)}` },
+    headers: { location: `${origin}/login?auth_error=${encodeURIComponent(code)}` },
   });
 }
 
@@ -57,23 +63,55 @@ export default async (req) => {
   }
 
   const profile = await userRes.json();
+  const discordId = String(profile.id);
   const store = getLicenseStore();
-  const { record } = await ensureDiscordUserKey(store, profile);
+  const currentSess = await resolveVerifiedSession(req, store);
+
+  let linkedAccount = currentSess?.account || null;
+
+  if (linkedAccount) {
+    // Linking Discord onto an existing Gmail+Password account (mandatory onboarding step)
+    const otherOwner = await getAccountByDiscordId(store, discordId);
+    if (otherOwner && otherOwner.id !== linkedAccount.id) {
+      return redirectWithError(origin, 'discord_already_linked_to_another_account');
+    }
+    linkedAccount.discordId = discordId;
+    linkedAccount.discordUsername = profile.username;
+    linkedAccount.discordGlobalName = profile.global_name || profile.username;
+    linkedAccount.discordAvatar = profile.avatar || '';
+    linkedAccount.updatedAt = new Date().toISOString();
+    await saveAccount(store, linkedAccount);
+    await store.setJson(`discord_index/${discordId}`, { accountId: linkedAccount.id });
+  } else {
+    // Direct Discord login: resolve existing linked account if any (NEVER mints a free key!)
+    linkedAccount = await getAccountByDiscordId(store, discordId);
+    if (linkedAccount) {
+      linkedAccount.discordUsername = profile.username;
+      linkedAccount.discordGlobalName = profile.global_name || profile.username;
+      linkedAccount.discordAvatar = profile.avatar || '';
+      await saveAccount(store, linkedAccount);
+    }
+  }
+
+  // Sync profile onto any existing purchased/owner keys without issuing free keys
+  await lookupDiscordUserAccess(store, profile);
 
   const sessionToken = signSession(
     {
-      discordId: String(profile.id),
+      accountId: linkedAccount?.id || '',
+      email: linkedAccount?.email || '',
+      discordId,
       username: profile.username,
       globalName: profile.global_name || profile.username,
       avatar: profile.avatar || '',
-      key: record.key,
+      tokenVersion: Number(linkedAccount?.tokenVersion || 1),
       exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
     },
     getSessionSecret()
   );
 
   const headers = new Headers();
-  headers.set('location', `${origin}/`);
+  headers.set('location', `${origin}/products`);
   headers.append(
     'set-cookie',
     makeCookie('delta_session', sessionToken, {

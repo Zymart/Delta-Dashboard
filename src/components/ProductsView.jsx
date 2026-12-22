@@ -13,13 +13,17 @@ import {
   QrCode,
   Minus,
   Plus,
+  Sparkles,
 } from 'lucide-react';
 import { compressImageFile, currencySymbol } from '../lib/imageUtils.js';
+import { formatDurationLabel } from '../lib/timeUtils.js';
 
 export default function ProductsView({
   products,
+  stockFeed = [],
   loading,
   authenticated,
+  onRequireAuth,
   onOrderPlaced,
 }) {
   const [selectedProduct, setSelectedProduct] = useState(null);
@@ -34,7 +38,7 @@ export default function ProductsView({
 
   function openOrderModal(product) {
     if (!authenticated) {
-      window.location.href = '/api/auth-discord';
+      if (onRequireAuth) onRequireAuth();
       return;
     }
     setSelectedProduct(product);
@@ -116,9 +120,10 @@ export default function ProductsView({
   const unitSym = selectedProduct ? currencySymbol(selectedProduct.currency) : '$';
   const totalOrig = selectedProduct ? Math.round(Number(selectedProduct.price || 0) * quantity * 100) / 100 : 0;
   const totalUsd = selectedProduct ? Math.round(Number(selectedProduct.priceUsd || 0) * quantity * 100) / 100 : 0;
+  const recentStock = Array.isArray(stockFeed) ? stockFeed.slice(0, 4) : [];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#22C55E]/35 bg-[#22C55E]/10 px-3 py-1 text-[11px] font-semibold text-[#86EFAC]">
@@ -133,14 +138,41 @@ export default function ProductsView({
           </p>
         </div>
         {!authenticated && (
-          <a
-            href="/api/auth-discord"
+          <button
+            type="button"
+            onClick={onRequireAuth}
             className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#22C55E] px-4 py-2.5 text-xs font-bold text-[#04060A] transition hover:bg-[#16A34A]"
           >
-            Sign in with Discord to Order
-          </a>
+            Login / Register to Order
+          </button>
         )}
       </div>
+
+      {/* Live New Stock / Restock Feed Banner */}
+      {recentStock.length > 0 && (
+        <div className="relife-card rounded-2xl border border-[#22C55E]/30 bg-[#22C55E]/[0.05] px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#22C55E]/20 px-2.5 py-0.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#86EFAC]">
+              <Sparkles className="h-3 w-3" />
+              New Stock
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {recentStock.map((ev) => (
+                <span
+                  key={ev.id}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-black/50 px-2.5 py-1 text-xs text-[#E2E8F0]"
+                >
+                  <span className="font-semibold text-white">{ev.productName}</span>
+                  <span className="font-mono font-bold text-[#22C55E]">got stock x{ev.delta}</span>
+                  <span className="font-mono text-[10px] text-[#64748B]">
+                    ({ev.stock} left)
+                  </span>
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {loading && products.length === 0 ? (
         <div className="relife-card rounded-2xl p-10 text-center text-sm text-[#94A3B8]">
@@ -178,7 +210,7 @@ export default function ProductsView({
                     {p.includeRelifeSub ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#04060A]/85 px-2.5 py-1 text-[10px] font-bold text-[#86EFAC] border border-[#22C55E]/50">
                         <ShieldCheck className="h-3 w-3" />
-                        ReLife Sub Included
+                        ReLife Sub • {formatDurationLabel(p.relifeDays)}
                       </span>
                     ) : (
                       <span className="rounded-full bg-[#04060A]/80 px-2.5 py-1 text-[10px] font-semibold text-[#94A3B8] border border-white/15">
@@ -225,7 +257,7 @@ export default function ProductsView({
                     className="mt-4 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#22C55E] px-4 py-2.5 text-xs font-bold text-[#04060A] transition hover:bg-[#16A34A] disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-[#64748B]"
                   >
                     <ShoppingBag className="h-4 w-4" />
-                    {outOfStock ? 'Out of Stock' : authenticated ? 'Order Now' : 'Sign in & Order'}
+                    {outOfStock ? 'Out of Stock' : authenticated ? 'Order Now' : 'Login & Order'}
                   </button>
                 </div>
               </div>

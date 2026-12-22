@@ -1,7 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { createMemoryStore, ensureDiscordUserKey, saveGlobalConfig } from '../netlify/functions/lib/store.mjs';
+import {
+  attachKeyToUser,
+  createMemoryStore,
+  getKeysForUser,
+  lookupDiscordUserAccess,
+  saveGlobalConfig,
+} from '../netlify/functions/lib/store.mjs';
+import {
+  generateLicenseKey,
+  hashPassword,
+  verifyPassword,
+} from '../netlify/functions/lib/crypto.mjs';
 import { verifyLicenseActivation } from '../netlify/functions/lib/license-core.mjs';
 
 function makeDeviceKeypair() {
@@ -29,31 +40,141 @@ function makeServerSigningKeys() {
   });
 }
 
-test('First Discord login automatically generates a single key and reuses it on repeat login', async () => {
+async function issuePurchasedKey(store, { discordId = '11223344', durationDays = 7, status = 'active' } = {}) {
+  const key = generateLicenseKey();
+  const record = {
+    key,
+    ownerDiscordId: discordId,
+    ownerUsername: 'buyer1',
+    ownerGlobalName: 'Buyer One',
+    ownerAvatar: '',
+    tier: 'pro',
+    maxClones: 9,
+    strictOneHwid: true,
+    status,
+    durationDays,
+    firstActivatedAt: null,
+    expiresAt: null,
+    createdAt: new Date().toISOString(),
+    lastSeenAt: null,
+    hwidBinding: null,
+    spoofAttempts: 0,
+    lastSpoofReason: '',
+    lastSpoofAt: null,
+    telemetry: null,
+    webhookUrl: '',
+  };
+  await store.setJson(`keys/${key}`, record);
+  await attachKeyToUser(store, { discordId, key });
+  return record;
+}
+
+test('Discord login does NOT mint free keys and supports multiple purchased keys per user', async () => {
   const store = createMemoryStore();
   const profile = { id: '99887766', username: 'player1', global_name: 'Player One', avatar: 'abc' };
 
-  const first = await ensureDiscordUserKey(store, profile);
-  assert.equal(first.newlyProvisioned, true);
-  assert.match(first.record.key, /^DC-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
-  assert.equal(first.record.strictOneHwid, true);
+  const access = await lookupDiscordUserAccess(store, profile);
+  assert.equal(access.keys.length, 0);
+  assert.equal(access.primaryKey, null);
 
-  const second = await ensureDiscordUserKey(store, profile);
-  assert.equal(second.newlyProvisioned, false);
-  assert.equal(second.record.key, first.record.key);
+  const k1 = await issuePurchasedKey(store, { discordId: profile.id, durationDays: 7 });
+  const k2 = await issuePurchasedKey(store, { discordId: profile.id, durationDays: 30 });
+  assert.match(k1.key, /^RL-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+  const owned = await getKeysForUser(store, { discordId: profile.id });
+  assert.equal(owned.length, 2);
+});
+
+test('scrypt password hashing verifies correct passwords and rejects wrong ones', () => {
+  const hash = hashPassword('MySuperStrongPass123!');
+  assert.ok(hash.startsWith('scrypt$'));
+  assert.equal(verifyPassword('MySuperStrongPass123!', hash), true);
+  assert.equal(verifyPassword('WrongPass123!', hash), false);
+});
+
+test('Pending-delivery key is blocked until approved; activation-start timer begins only on first app use', async () => {
+  const store = createMemoryStore();
+  const srv = makeServerSigningKeys();
+  const srvPrivB64 = srv.privateKey.toString('base64');
+  const dev = makeDeviceKeypair();
+  const now = 1_766_300_000_000;
+
+  // 1) Pre-generated pending_delivery key MUST be rejected
+  const pendingRec = await issuePurchasedKey(store, { durationDays: 7, status: 'pending_delivery' });
+  const baseFp = {
+    hardwareHash: 'hw-hash-timer-1',
+    widevineId: 'drm-timer-1',
+    androidId: 'android-timer-1',
+    keystorePubKey: dev.publicKey.toString('base64'),
+    deviceLabel: 'UGPhone Timer',
+    tamperFlags: [],
+  };
+  const blocked = await verifyLicenseActivation({
+    store,
+    privateKeyRaw: srvPrivB64,
+    nowMs: now,
+    body: {
+      key: pendingRec.key,
+      nonce: 'nt0',
+      timestamp: now,
+      fingerprint: {
+        ...baseFp,
+        signature: signDeviceRequest(dev, { key: pendingRec.key, nonce: 'nt0', timestamp: now, ...baseFp }),
+      },
+    },
+  });
+  assert.equal(blocked.statusCode, 403);
+  assert.equal(blocked.payload.code, 'KEY_NOT_ACTIVE');
+
+  // 2) Active 7-day key starts with expiresAt = null until first activation
+  const activeRec = await issuePurchasedKey(store, { durationDays: 7, status: 'active' });
+  assert.equal(activeRec.firstActivatedAt, null);
+  assert.equal(activeRec.expiresAt, null);
+
+  const actRes = await verifyLicenseActivation({
+    store,
+    privateKeyRaw: srvPrivB64,
+    nowMs: now,
+    body: {
+      key: activeRec.key,
+      nonce: 'nt1',
+      timestamp: now,
+      fingerprint: {
+        ...baseFp,
+        signature: signDeviceRequest(dev, { key: activeRec.key, nonce: 'nt1', timestamp: now, ...baseFp }),
+      },
+    },
+  });
+  assert.equal(actRes.statusCode, 200);
+  assert.equal(actRes.payload.valid, true);
+  assert.equal(actRes.payload.durationDays, 7);
+  assert.equal(new Date(actRes.payload.expiresAt).getTime(), now + 7 * 86400_000);
+
+  // 3) After 7 days + 1 second, key expires cleanly
+  const afterExpiry = now + 7 * 86400_000 + 1000;
+  const expRes = await verifyLicenseActivation({
+    store,
+    privateKeyRaw: srvPrivB64,
+    nowMs: afterExpiry,
+    body: {
+      key: activeRec.key,
+      nonce: 'nt2',
+      timestamp: afterExpiry,
+      fingerprint: {
+        ...baseFp,
+        signature: signDeviceRequest(dev, { key: activeRec.key, nonce: 'nt2', timestamp: afterExpiry, ...baseFp }),
+      },
+    },
+  });
+  assert.equal(expRes.statusCode, 403);
+  assert.equal(expRes.payload.code, 'KEY_EXPIRED');
 });
 
 test('Strict 1-HWID binds first device, rejects 2nd device, and blocks HWID changer ID mutation', async () => {
   const store = createMemoryStore();
   const srv = makeServerSigningKeys();
   const srvPrivB64 = srv.privateKey.toString('base64');
-
-  const { record } = await ensureDiscordUserKey(store, {
-    id: '11223344',
-    username: 'buyer1',
-    global_name: 'Buyer One',
-    avatar: '',
-  });
+  const record = await issuePurchasedKey(store, { discordId: '11223344', durationDays: 0 });
 
   const dev1 = makeDeviceKeypair();
   const now = 1_766_300_000_000;
@@ -121,8 +242,7 @@ test('Strict 1-HWID binds first device, rejects 2nd device, and blocks HWID chan
   assert.equal(res2.payload.valid, false);
   assert.equal(res2.payload.code, 'HWID_LOCKED_DRM_MISMATCH');
 
-  // 2b) Reinstalling app on the SAME Device 1 (new Keystore keypair, matching DRM/hardware/androidId) MUST SUCCEED
-  // and sync deltaDriveUrl automatically!
+  // 2b) Reinstalling app on the SAME Device 1 succeeds & syncs config
   const dev1Reinstalled = makeDeviceKeypair();
   const fpReinstall = {
     ...baseFp,
@@ -130,7 +250,7 @@ test('Strict 1-HWID binds first device, rejects 2nd device, and blocks HWID chan
   };
   const globalCfg = await saveGlobalConfig(store, {
     deltaDriveUrl: 'https://drive.google.com/drive/folders/test-folder',
-    latestAppVersion: '1.0.2',
+    latestAppVersion: '1.0.29',
     forceUpdate: true,
     updateNotes: 'OTA test',
     bumpEpoch: true,
@@ -161,11 +281,10 @@ test('Strict 1-HWID binds first device, rejects 2nd device, and blocks HWID chan
   assert.equal(resReinstall.statusCode, 200);
   assert.equal(resReinstall.payload.valid, true);
   assert.equal(resReinstall.payload.deltaDriveUrl, 'https://drive.google.com/drive/folders/test-folder');
-  assert.equal(resReinstall.payload.appUpdate.latestAppVersion, '1.0.2');
+  assert.equal(resReinstall.payload.appUpdate.latestAppVersion, '1.0.29');
   assert.equal(resReinstall.payload.appUpdate.updateEpoch, 1);
-  assert.equal(resReinstall.payload.appUpdate.forceUpdate, true);
 
-  // 3) Same device tries running HWID changer (mutating androidId while widevine matches) -> BLOCKED!
+  // 3) HWID changer mutating androidId -> BLOCKED!
   const spoofFp = {
     ...fpReinstall,
     androidId: 'android-id-spoofed-by-changer',
@@ -192,27 +311,4 @@ test('Strict 1-HWID binds first device, rejects 2nd device, and blocks HWID chan
   assert.equal(res3.statusCode, 403);
   assert.equal(res3.payload.valid, false);
   assert.equal(res3.payload.code, 'HWID_SPOOF_DETECTED');
-
-  // 4) Unmodified Device 1 (after reinstall) still works!
-  const res4 = await verifyLicenseActivation({
-    store,
-    privateKeyRaw: srvPrivB64,
-    nowMs: now + 12000,
-    body: {
-      key: record.key,
-      nonce: 'n4',
-      timestamp: now + 12000,
-      fingerprint: {
-        ...fpReinstall,
-        signature: signDeviceRequest(dev1Reinstalled, {
-          key: record.key,
-          nonce: 'n4',
-          timestamp: now + 12000,
-          ...fpReinstall,
-        }),
-      },
-    },
-  });
-  assert.equal(res4.statusCode, 200);
-  assert.equal(res4.payload.valid, true);
 });

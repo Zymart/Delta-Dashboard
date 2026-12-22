@@ -1,5 +1,5 @@
 import { parseCookies, verifySession } from './crypto.mjs';
-import { getOwnerDiscordIds, getSessionSecret } from './store.mjs';
+import { getAccountById, getOwnerDiscordIds, getSessionSecret } from './store.mjs';
 
 export function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
@@ -7,6 +7,7 @@ export function json(data, status = 200, extraHeaders = {}) {
     headers: {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
       ...extraHeaders,
     },
   });
@@ -28,10 +29,49 @@ export function readSessionFromRequest(req) {
   const token = cookies.delta_session;
   if (!token) return null;
   const session = verifySession(token, getSessionSecret());
-  if (!session || !session.discordId) return null;
+  if (!session || (!session.discordId && !session.accountId)) return null;
   const ownerIds = getOwnerDiscordIds();
+  const isOwner = Boolean(session.discordId && ownerIds.has(String(session.discordId)));
   return {
     ...session,
-    isOwner: ownerIds.has(String(session.discordId)),
+    isOwner,
+  };
+}
+
+/**
+ * Resolves full server-verified session state (verifies tokenVersion against stored account
+ * so password resets immediately revoke all old cookies).
+ */
+export async function resolveVerifiedSession(req, store) {
+  const raw = readSessionFromRequest(req);
+  if (!raw) return null;
+
+  let account = null;
+  if (raw.accountId) {
+    account = await getAccountById(store, raw.accountId);
+    if (!account) return null;
+    if (Number(raw.tokenVersion || 1) !== Number(account.tokenVersion || 1)) {
+      return null;
+    }
+  }
+
+  const discordId = String(account?.discordId || raw.discordId || '');
+  const ownerIds = getOwnerDiscordIds();
+  const isOwner = Boolean(discordId && ownerIds.has(discordId));
+  const emailVerified = account ? Boolean(account.emailVerified) : true;
+  const discordConnected = Boolean(discordId);
+
+  return {
+    ...raw,
+    accountId: account?.id || raw.accountId || '',
+    email: account?.email || raw.email || '',
+    emailVerified,
+    discordConnected,
+    discordId,
+    username: account?.discordUsername || raw.username || (account?.email ? account.email.split('@')[0] : ''),
+    globalName: account?.discordGlobalName || raw.globalName || account?.discordUsername || raw.username || '',
+    avatar: account?.discordAvatar || raw.avatar || '',
+    isOwner,
+    account,
   };
 }
