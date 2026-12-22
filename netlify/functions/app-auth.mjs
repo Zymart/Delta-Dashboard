@@ -22,13 +22,58 @@ import {
 import { json } from './lib/http.mjs';
 
 const APP_OTP_TTL_MS = 5 * 60 * 1000;
-const SELECT_TTL_MS = 5 * 60 * 1000;
+const SELECT_TTL_MS = 30 * 60 * 1000;
 const LOCKOUT_MS = 10 * 60 * 1000;
 
 function maskKey(k) {
   const s = String(k || '');
   if (s.length <= 12) return s;
   return `${s.slice(0, 7)}-••••-••••-${s.slice(-4)}`;
+}
+
+function buildPickerList(keys, selectionToken, fpHash, now) {
+  const keyMap = {};
+  const pickerList = keys.map((k) => {
+    const keyId = sha256Hex(`${selectionToken}:${k.key}`).slice(0, 16);
+    keyMap[keyId] = k.key;
+
+    const expired = Boolean(k.expiresAt && new Date(k.expiresAt).getTime() <= now);
+    const banned = k.status !== 'active';
+    const bound = Boolean(k.hwidBinding);
+    const boundToThisDevice = Boolean(bound && fpHash && k.hwidBinding.hardwareHash === fpHash);
+    const boundToOtherDevice = Boolean(bound && !boundToThisDevice);
+
+    const selectable = !banned && !expired && (!bound || boundToThisDevice);
+    const stateReason = banned
+      ? 'BANNED'
+      : expired
+        ? 'EXPIRED'
+        : boundToOtherDevice
+          ? `IN USE (${k.hwidBinding?.deviceLabel || 'Other Device'})`
+          : boundToThisDevice
+            ? 'THIS DEVICE'
+            : 'AVAILABLE (NO DEVICE)';
+
+    return {
+      keyId,
+      keyPreview: maskKey(k.key),
+      label: k.label || '',
+      tier: k.tier === 'owner' ? 'owner' : 'standard',
+      maxClones: Number(k.maxClones || 9),
+      durationDays: Number(k.durationDays || 0),
+      firstActivatedAt: k.firstActivatedAt || '',
+      expiresAt: k.expiresAt || '',
+      hwidBound: bound,
+      boundDeviceLabel: k.hwidBinding?.deviceLabel || '',
+      boundToThisDevice,
+      boundToOtherDevice,
+      expired,
+      banned,
+      selectable,
+      stateReason,
+    };
+  });
+  return { keyMap, pickerList };
 }
 
 /**
@@ -88,20 +133,6 @@ export default async (req) => {
     }
     if (!account.discordId) {
       return json({ ok: false, message: 'Connect your Discord on the ReLife website first.' }, 403);
-    }
-
-    const keys = await getKeysForUser(store, { accountId: account.id, discordId: account.discordId });
-    const ownerIds = await getEffectiveOwnerDiscordIds(store);
-    const isOwner = ownerIds.has(String(account.discordId));
-    if (keys.length === 0 && !isOwner) {
-      return json(
-        {
-          ok: false,
-          code: 'NO_SUBSCRIPTION',
-          message: 'No ReLife keys on your account yet. Buy a subscription & redeem your key on the website first.',
-        },
-        403
-      );
     }
 
     account.failedLogins = 0;
@@ -244,61 +275,8 @@ export default async (req) => {
       keys = [ownerRec];
     }
 
-    if (keys.length === 0) {
-      return json(
-        {
-          ok: false,
-          valid: false,
-          code: 'NO_KEYS',
-          message: 'No keys redeemed on your account yet. Redeem a key in My Keys on the website first.',
-        },
-        403
-      );
-    }
-
     const selectionToken = `sel_${crypto.randomBytes(16).toString('hex')}`;
-    const keyMap = {};
-    const pickerList = keys.map((k) => {
-      const keyId = sha256Hex(`${selectionToken}:${k.key}`).slice(0, 16);
-      keyMap[keyId] = k.key;
-
-      const expired = Boolean(k.expiresAt && new Date(k.expiresAt).getTime() <= now);
-      const banned = k.status !== 'active';
-      const bound = Boolean(k.hwidBinding);
-      const boundToThisDevice = Boolean(bound && fpHash && k.hwidBinding.hardwareHash === fpHash);
-      const boundToOtherDevice = Boolean(bound && !boundToThisDevice);
-
-      // Users can ONLY pick keys that have NO current HWID connected (or are already bound to THIS exact phone)!
-      const selectable = !banned && !expired && (!bound || boundToThisDevice);
-      const stateReason = banned
-        ? 'BANNED'
-        : expired
-          ? 'EXPIRED'
-          : boundToOtherDevice
-            ? `IN USE (${k.hwidBinding?.deviceLabel || 'Other Device'})`
-            : boundToThisDevice
-              ? 'THIS DEVICE'
-              : 'AVAILABLE (NO DEVICE)';
-
-      return {
-        keyId,
-        keyPreview: maskKey(k.key),
-        label: k.label || '',
-        tier: k.tier || 'pro',
-        maxClones: Number(k.maxClones || 9),
-        durationDays: Number(k.durationDays || 0),
-        firstActivatedAt: k.firstActivatedAt || '',
-        expiresAt: k.expiresAt || '',
-        hwidBound: bound,
-        boundDeviceLabel: k.hwidBinding?.deviceLabel || '',
-        boundToThisDevice,
-        boundToOtherDevice,
-        expired,
-        banned,
-        selectable,
-        stateReason,
-      };
-    });
+    const { keyMap, pickerList } = buildPickerList(keys, selectionToken, fpHash, now);
 
     await store.setJson(`app_select/${selectionToken}`, {
       accountId: account.id,
@@ -316,7 +294,45 @@ export default async (req) => {
       email: account.email,
       username: account.discordGlobalName || account.discordUsername || account.email,
       keys: pickerList,
-      message: 'Code verified! Select an available key to bind to this device.',
+      message:
+        pickerList.length === 0
+          ? 'No registered or redeemed key inside your account. You must redeem it first on the website.'
+          : 'Code verified! Click an available key and tap Use Key.',
+    });
+  }
+
+  if (action === 'refreshKeys') {
+    const selectionToken = String(body.selectionToken || '').trim();
+    const fpHash = String(body.hardwareHash || '').trim();
+    if (!selectionToken) {
+      return json({ ok: false, code: 'INVALID_SESSION', message: 'Sign in again.' }, 400);
+    }
+    const sel = await store.getJson(`app_select/${selectionToken}`);
+    if (!sel || now > Number(sel.expiresAt || 0)) {
+      return json({ ok: false, code: 'SESSION_EXPIRED', message: 'Session expired. Sign in again.' }, 400);
+    }
+    if (sel.hardwareHash && fpHash && sel.hardwareHash !== fpHash) {
+      return json({ ok: false, code: 'DEVICE_MISMATCH', message: 'Device fingerprint mismatch.' }, 403);
+    }
+
+    const effectiveFp = fpHash || sel.hardwareHash || '';
+    const keys = await getKeysForUser(store, { accountId: sel.accountId, discordId: sel.discordId });
+    const { keyMap, pickerList } = buildPickerList(keys, selectionToken, effectiveFp, now);
+
+    await store.setJson(`app_select/${selectionToken}`, {
+      ...sel,
+      hardwareHash: effectiveFp,
+      keyMap,
+      expiresAt: now + SELECT_TTL_MS,
+    });
+
+    return json({
+      ok: true,
+      keys: pickerList,
+      message:
+        pickerList.length === 0
+          ? 'No registered or redeemed key inside your account. You must redeem it first on the website.'
+          : `${pickerList.length} key(s) synced!`,
     });
   }
 

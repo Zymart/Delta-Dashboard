@@ -688,7 +688,7 @@ export default function App() {
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex flex-wrap items-center gap-2">
                                 <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#94A3B8]">
-                                  License Key #{idx + 1} • {(lic.tier || 'pro').toUpperCase()} ({lic.maxClones} Clones)
+                                  License Key #{idx + 1}{lic.tier === 'owner' ? ' • OWNER' : ''}
                                 </p>
                                 <span
                                   className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${

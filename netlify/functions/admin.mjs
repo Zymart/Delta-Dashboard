@@ -109,8 +109,8 @@ export default async (req) => {
       const durationDays = Math.max(0, Math.min(3650, Math.floor(Number(body.daysValid || 0))));
       const quantity = Math.max(1, Math.min(20, Math.floor(Number(body.quantity || 1))));
       const label = String(body.label || '').trim().slice(0, 80);
-      const tier = ['starter', 'pro', 'owner'].includes(String(body.tier || '')) ? String(body.tier) : 'pro';
-      const maxClones = Math.max(1, Math.min(9, Number(body.maxClones || (tier === 'starter' ? 4 : 9))));
+      const tier = body.tier === 'owner' ? 'owner' : 'standard';
+      const maxClones = 9;
 
       const created = [];
       for (let i = 0; i < quantity; i++) {

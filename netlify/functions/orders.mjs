@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {
   appendAccountNotification,
+  appendKeyToIndex,
   appendOrderToIndex,
   appendOrderToUser,
   getAllOrders,
@@ -13,10 +14,36 @@ import {
   saveProducts,
 } from './lib/store.mjs';
 import { convertToUsd } from './lib/fx.mjs';
-import { hashRefNo, normalizeRefNo, validateImageDataUrl } from './lib/crypto.mjs';
+import { generateLicenseKey, hashRefNo, normalizeRefNo, validateImageDataUrl } from './lib/crypto.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
 
 const MAX_PENDING_PER_USER = 5;
+const RELIFE_APP_DOWNLOAD_URL =
+  'https://drive.google.com/file/d/11cZei-yyIaPi0lXmuBEAVUsurlqmIjJX/view?usp=sharing';
+
+function normalizeHighlights(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw.slice(0, 20)) {
+    if (!item || typeof item !== 'object') continue;
+    const label = String(item.label || '').trim().slice(0, 80);
+    const value = String(item.value || '').trim().slice(0, 600);
+    if (!label && !value) continue;
+    const kind =
+      item.kind === 'key' || item.kind === 'link'
+        ? item.kind
+        : /^https?:\/\//i.test(value)
+          ? 'link'
+          : 'text';
+    out.push({
+      id: String(item.id || `hl_${crypto.randomBytes(4).toString('hex')}`),
+      label: label || 'Info',
+      value,
+      kind,
+    });
+  }
+  return out;
+}
 
 function sanitizeOrder(o, includePrivate = false) {
   if (!o) return null;
@@ -25,7 +52,7 @@ function sanitizeOrder(o, includePrivate = false) {
     productId: o.productId,
     productName: o.productName,
     includeRelifeSub: Boolean(o.includeRelifeSub),
-    relifeTier: o.relifeTier || 'pro',
+    relifeTier: o.relifeTier || 'standard',
     relifeDays: Number(o.relifeDays || 0),
     quantity: Number(o.quantity || 1),
     currency: o.currency || 'USD',
@@ -38,6 +65,7 @@ function sanitizeOrder(o, includePrivate = false) {
     hasReceipt: Boolean(o.hasReceipt),
     status: o.status || 'pending',
     ownerMessage: o.ownerMessage || '',
+    highlights: Array.isArray(o.highlights) ? o.highlights : [],
     createdAt: o.createdAt,
     reviewedAt: o.reviewedAt || null,
     ...(includePrivate
@@ -47,6 +75,7 @@ function sanitizeOrder(o, includePrivate = false) {
           discordId: o.discordId,
           discordUsername: o.discordUsername,
           discordGlobalName: o.discordGlobalName,
+          generatedKeys: Array.isArray(o.generatedKeys) ? o.generatedKeys : [],
         }
       : {}),
   };
@@ -179,8 +208,8 @@ export default async (req) => {
         productId: product.id,
         productName: product.name,
         includeRelifeSub: Boolean(product.includeRelifeSub),
-        relifeTier: product.relifeTier || 'pro',
-        relifeMaxClones: Number(product.relifeMaxClones || 9),
+        relifeTier: 'standard',
+        relifeMaxClones: 9,
         relifeDays: Number(product.relifeDays || 0),
         quantity: qty,
         currency: product.currency || 'USD',
@@ -241,24 +270,104 @@ export default async (req) => {
         return json({ ok: true, order: sanitizeOrder(order, true) });
       }
 
-      // Approve order: decrement stock safely and send owner's message directly to buyer's Orders tab!
+      // Approve order: decrement stock safely, auto-generate ReLife key(s) if included, attach Highlights + App link!
       const products = await getProducts(store);
       const pIdx = products.findIndex((p) => p.id === order.productId);
+      const orderQty = Math.max(1, Number(order.quantity || 1));
+      let subDays = Number(order.relifeDays || 0);
+      let includeSub = Boolean(order.includeRelifeSub);
       if (pIdx >= 0) {
         const curStock = Math.max(0, Number(products[pIdx].stock || 0));
-        if (curStock < Number(order.quantity || 1)) {
+        if (curStock < orderQty) {
           return json(
             { error: `Insufficient stock (${curStock} remaining). Update product stock first.` },
             409
           );
         }
-        products[pIdx].stock = curStock - Number(order.quantity || 1);
+        // Always reflect the latest product timer/include setting if present
+        if (typeof products[pIdx].includeRelifeSub === 'boolean') {
+          includeSub = products[pIdx].includeRelifeSub;
+          subDays = Number(products[pIdx].relifeDays ?? subDays);
+        }
+        products[pIdx].stock = curStock - orderQty;
         products[pIdx].updatedAt = nowIso;
         await saveProducts(store, products);
       }
 
+      const customHighlights = normalizeHighlights(body.highlights);
+      const finalHighlights = [];
+      const generatedKeys = [];
+
+      if (includeSub) {
+        for (let i = 0; i < orderQty; i++) {
+          let newKey = generateLicenseKey();
+          while (await store.getJson(`keys/${newKey}`)) {
+            newKey = generateLicenseKey();
+          }
+          const rec = {
+            key: newKey,
+            label: `${order.productName} (${orderId})`.slice(0, 80),
+            ownerAccountId: '',
+            ownerEmail: '',
+            ownerDiscordId: '',
+            ownerUsername: '',
+            ownerGlobalName: '',
+            ownerAvatar: '',
+            redeemedAt: null,
+            tier: 'standard',
+            maxClones: 9,
+            strictOneHwid: true,
+            status: 'active',
+            durationDays: Math.max(0, Math.min(3650, Math.floor(subDays))),
+            firstActivatedAt: null,
+            expiresAt: null,
+            createdAt: nowIso,
+            lastSeenAt: null,
+            hwidBinding: null,
+            spoofAttempts: 0,
+            lastSpoofReason: '',
+            lastSpoofAt: null,
+            telemetry: null,
+            webhookUrl: '',
+          };
+          await store.setJson(`keys/${newKey}`, rec);
+          await appendKeyToIndex(store, newKey);
+          generatedKeys.push(newKey);
+          finalHighlights.push({
+            id: `hl_key_${i}_${crypto.randomBytes(3).toString('hex')}`,
+            label: orderQty > 1 ? `ReLife License Key #${i + 1}` : 'ReLife License Key',
+            value: newKey,
+            kind: 'key',
+          });
+        }
+      }
+
+      for (const h of customHighlights) {
+        finalHighlights.push(h);
+      }
+
+      if (includeSub) {
+        const hasDownload = finalHighlights.some(
+          (h) =>
+            h.value === RELIFE_APP_DOWNLOAD_URL ||
+            h.label.toLowerCase() === 'download relife app'
+        );
+        if (!hasDownload) {
+          finalHighlights.push({
+            id: `hl_app_${crypto.randomBytes(3).toString('hex')}`,
+            label: 'Download ReLife App',
+            value: RELIFE_APP_DOWNLOAD_URL,
+            kind: 'link',
+          });
+        }
+      }
+
+      order.includeRelifeSub = includeSub;
+      order.relifeDays = Math.max(0, Math.min(3650, Math.floor(subDays)));
       order.status = 'approved';
       order.ownerMessage = ownerMessage || 'Order approved! Thank you for purchasing.';
+      order.highlights = finalHighlights;
+      order.generatedKeys = generatedKeys;
       order.reviewedAt = nowIso;
       await store.setJson(`orders/${orderId}`, order);
 
@@ -269,13 +378,15 @@ export default async (req) => {
           id: `ord_ok_${Date.now()}`,
           type: 'order_approved',
           title: `Order Approved: ${order.productName}`,
-          message: `Your order (${orderId}) was approved! Open your Orders tab to read the seller's message, then redeem any ReLife key in My Keys.`,
+          message: includeSub
+            ? `Your order (${orderId}) was approved! ${generatedKeys.length} ReLife key(s) & app download link are ready in your Orders tab. Redeem your key in My Keys.`
+            : `Your order (${orderId}) was approved! Open your Orders tab to view your seller message & highlights.`,
           createdAt: nowIso,
           resolved: true,
         },
       });
 
-      return json({ ok: true, order: sanitizeOrder(order, true) });
+      return json({ ok: true, order: sanitizeOrder(order, true), generatedKeys });
     }
 
     return json({ error: 'UNKNOWN_ACTION' }, 400);

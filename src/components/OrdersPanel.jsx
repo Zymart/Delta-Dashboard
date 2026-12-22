@@ -1,7 +1,27 @@
-import { ReceiptText, Clock, CheckCircle2, XCircle, RefreshCw, KeyRound } from 'lucide-react';
+import { useState } from 'react';
+import {
+  ReceiptText,
+  Clock,
+  CheckCircle2,
+  XCircle,
+  RefreshCw,
+  KeyRound,
+  Copy,
+  Check,
+  ExternalLink,
+  Download,
+  Sparkles,
+} from 'lucide-react';
 import { currencySymbol } from '../lib/imageUtils.js';
 
 export default function OrdersPanel({ orders, loading, onRefresh, onGoRedeem }) {
+  const [copiedId, setCopiedId] = useState('');
+
+  function copyText(text, id) {
+    navigator.clipboard.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(''), 1800);
+  }
 
   return (
     <div className="space-y-4">
@@ -83,13 +103,13 @@ export default function OrdersPanel({ orders, loading, onRefresh, onGoRedeem }) 
                   </div>
                 </div>
 
-                {o.ownerMessage && (
-                  <div className="mt-4 relife-subcard rounded-xl p-4 space-y-2.5">
+                {(o.ownerMessage || (Array.isArray(o.highlights) && o.highlights.length > 0)) && (
+                  <div className="mt-4 relife-subcard rounded-xl p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#86EFAC]">
                         {isApproved ? 'Seller Delivery Message' : 'Order Update'}
                       </div>
-                      {isApproved && onGoRedeem && (
+                      {isApproved && onGoRedeem && (o.includeRelifeSub || (o.highlights || []).some((h) => h.kind === 'key')) && (
                         <button
                           type="button"
                           onClick={onGoRedeem}
@@ -100,9 +120,83 @@ export default function OrdersPanel({ orders, loading, onRefresh, onGoRedeem }) 
                         </button>
                       )}
                     </div>
-                    <p className="whitespace-pre-wrap select-all text-xs leading-relaxed text-[#E2E8F0]">
-                      {o.ownerMessage}
-                    </p>
+
+                    {o.ownerMessage && (
+                      <p className="whitespace-pre-wrap select-all text-xs leading-relaxed text-[#E2E8F0]">
+                        {o.ownerMessage}
+                      </p>
+                    )}
+
+                    {Array.isArray(o.highlights) && o.highlights.length > 0 && (
+                      <div className="space-y-2 pt-1">
+                        {o.highlights.map((h) => {
+                          const cid = `${o.id}_${h.id || h.label}`;
+                          const isKey = h.kind === 'key';
+                          const isLink = h.kind === 'link' || /^https?:\/\//i.test(String(h.value || ''));
+                          return (
+                            <div
+                              key={cid}
+                              className={`flex flex-col gap-2 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between ${
+                                isKey
+                                  ? 'border-[#22C55E]/45 bg-[#22C55E]/[0.08]'
+                                  : isLink
+                                    ? 'border-sky-400/40 bg-sky-500/[0.08]'
+                                    : 'border-amber-400/35 bg-amber-500/[0.07]'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div
+                                  className={`flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-wider ${
+                                    isKey ? 'text-[#86EFAC]' : isLink ? 'text-sky-300' : 'text-amber-300'
+                                  }`}
+                                >
+                                  {isKey ? (
+                                    <KeyRound className="h-3.5 w-3.5" />
+                                  ) : isLink ? (
+                                    <Download className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <Sparkles className="h-3.5 w-3.5" />
+                                  )}
+                                  {h.label}
+                                </div>
+                                <div className="select-all break-all font-mono text-xs font-bold text-white sm:text-sm">
+                                  {h.value}
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                {isLink && (
+                                  <a
+                                    href={h.value}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-black/40 px-2.5 py-2 text-[11px] font-bold text-sky-200 hover:bg-sky-500/20"
+                                  >
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                    Open
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => copyText(h.value, cid)}
+                                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+                                    isKey
+                                      ? 'bg-[#22C55E] text-[#04060A] hover:bg-[#16A34A]'
+                                      : 'bg-white text-[#04060A] hover:bg-[#E2E8F0]'
+                                  }`}
+                                >
+                                  {copiedId === cid ? (
+                                    <Check className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <Copy className="h-3.5 w-3.5" />
+                                  )}
+                                  {copiedId === cid ? 'Copied!' : 'Copy'}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

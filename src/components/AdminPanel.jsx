@@ -49,8 +49,7 @@ export default function AdminPanel() {
 
   // Key generator state
   const [newLabel, setNewLabel] = useState('');
-  const [newTier, setNewTier] = useState('pro');
-  const [newMaxClones, setNewMaxClones] = useState(9);
+  const [newTier, setNewTier] = useState('standard');
   const [newDays, setNewDays] = useState(30);
   const [newQty, setNewQty] = useState(1);
   const [justCreatedKeys, setJustCreatedKeys] = useState([]);
@@ -868,34 +867,18 @@ export default function AdminPanel() {
                 Not tied to any client until redeemed in My Keys • Timer starts only on first app login.
               </span>
             </div>
-            <div className="grid gap-3 sm:grid-cols-6 items-end">
+            <div className="grid gap-3 sm:grid-cols-5 items-end">
               <div className="sm:col-span-2">
                 <label className="mb-1 block text-[11px] font-medium text-[#94A3B8]">Note / Batch Label (Optional)</label>
                 <input
                   type="text"
                   value={newLabel}
                   onChange={(e) => setNewLabel(e.target.value)}
-                  placeholder="e.g. Monthly Pro Stock"
+                  placeholder="e.g. Monthly Stock"
                   className="w-full rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 text-sm text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
                 />
               </div>
-              <div>
-                <label className="mb-1 block text-[11px] font-medium text-[#94A3B8]">Plan Tier</label>
-                <select
-                  value={newTier}
-                  onChange={(e) => {
-                    const t = e.target.value;
-                    setNewTier(t);
-                    setNewMaxClones(t === 'starter' ? 4 : 9);
-                  }}
-                  className="w-full rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 text-sm text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
-                >
-                  <option value="starter">Starter (4)</option>
-                  <option value="pro">Pro (9)</option>
-                  <option value="owner">Owner (9)</option>
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:col-span-2">
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[#94A3B8]">Timer (Days)</label>
                   <input
@@ -919,7 +902,7 @@ export default function AdminPanel() {
                   />
                 </div>
               </div>
-              <div className="sm:col-span-2 flex flex-col gap-1.5">
+              <div className="flex flex-col gap-1.5">
                 <div className="flex flex-wrap gap-1">
                   {[
                     { l: '7d', d: 7 },
@@ -949,7 +932,7 @@ export default function AdminPanel() {
                         action: 'createKey',
                         label: newLabel,
                         tier: newTier,
-                        maxClones: newMaxClones,
+                        maxClones: 9,
                         daysValid: newDays,
                         quantity: newQty,
                       },
@@ -1107,9 +1090,11 @@ export default function AdminPanel() {
                           >
                             {k.status}
                           </span>
-                          <span className="whitespace-nowrap rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium uppercase text-[#F8FAFC]">
-                            {k.tier} • {k.maxClones} clones
-                          </span>
+                          {k.tier === 'owner' && (
+                            <span className="whitespace-nowrap rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold uppercase text-amber-300">
+                              OWNER
+                            </span>
+                          )}
 
                           {/* Live Subscription Timer Badge */}
                           <span
@@ -1190,23 +1175,6 @@ export default function AdminPanel() {
                         >
                           <Timer className="h-3.5 w-3.5" />
                           Time
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            postAdmin(
-                              {
-                                action: 'updateKey',
-                                key: k.key,
-                                tier: k.tier === 'pro' ? 'starter' : 'pro',
-                                maxClones: k.tier === 'pro' ? 4 : 9,
-                              },
-                              `Updated ${k.key} tier.`
-                            )
-                          }
-                          className="cursor-pointer whitespace-nowrap rounded-lg border border-white/15 bg-[#0A0E15] px-2.5 py-1.5 text-xs font-medium text-[#F8FAFC] transition hover:border-[#22C55E]"
-                        >
-                          {k.tier === 'pro' ? 'Starter (4)' : 'Pro (9)'}
                         </button>
                         {k.hwidBound && (
                           <button

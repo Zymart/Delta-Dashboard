@@ -68,8 +68,8 @@ export default async (req) => {
       const currency = String(input.currency || 'PHP').trim().toUpperCase();
       const stock = Math.max(0, Math.min(999999, Math.floor(Number(input.stock || 0))));
       const includeRelifeSub = Boolean(input.includeRelifeSub);
-      const relifeTier = input.relifeTier === 'starter' ? 'starter' : 'pro';
-      const relifeMaxClones = relifeTier === 'starter' ? 4 : 9;
+      const relifeTier = 'standard';
+      const relifeMaxClones = 9;
       const relifeDays = Math.max(0, Math.min(3650, Math.floor(Number(input.relifeDays || 0))));
 
       if (!name) return json({ error: 'Product name is required.' }, 400);

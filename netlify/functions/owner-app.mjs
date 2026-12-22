@@ -120,8 +120,8 @@ export default async (req) => {
 
   if (action === 'createKey') {
     const durationDays = Math.max(0, Math.min(3650, Math.floor(Number(body.daysValid || 0))));
-    const tier = ['starter', 'pro', 'owner'].includes(String(body.tier || '')) ? String(body.tier) : 'pro';
-    const maxClones = tier === 'starter' ? 4 : 9;
+    const tier = body.tier === 'owner' ? 'owner' : 'standard';
+    const maxClones = 9;
     const label = String(body.label || 'Mobile Mint').trim().slice(0, 80);
 
     let newKey = generateLicenseKey();

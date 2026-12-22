@@ -292,14 +292,14 @@ export async function verifyLicenseActivation({
   const globalCap = Math.max(1, Math.min(9, Number(globalConfig?.appGlobalMaxClones || 9)));
   const effectiveMaxClones = isOwner
     ? Math.max(1, Math.min(9, Number(record.maxClones || 9)))
-    : Math.max(1, Math.min(globalCap, Number(record.maxClones || 4)));
+    : Math.max(1, Math.min(globalCap, Number(record.maxClones || 9)));
 
   const responsePayload = {
     valid: true,
     code: 'OK',
     message: binding ? 'Device verified (1-HWID lock active).' : 'Device bound strictly to this 1 HWID.',
     key: record.key,
-    tier: isOwner ? 'owner' : (record.tier || 'starter'),
+    tier: isOwner ? 'owner' : (record.tier || 'standard'),
     isOwner,
     maxClones: effectiveMaxClones,
     strictOneHwid: true,
