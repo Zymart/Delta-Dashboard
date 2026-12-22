@@ -19,7 +19,7 @@ import { json, resolveVerifiedSession } from './lib/http.mjs';
 
 const MAX_PENDING_PER_USER = 5;
 const RELIFE_APP_DOWNLOAD_URL =
-  'https://drive.google.com/file/d/11cZei-yyIaPi0lXmuBEAVUsurlqmIjJX/view?usp=sharing';
+  'https://www.mediafire.com/file/mi1s04hzsaouv3t/DeltaCloner.apk/file';
 
 function normalizeHighlights(raw) {
   if (!Array.isArray(raw)) return [];

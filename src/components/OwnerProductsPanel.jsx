@@ -21,7 +21,7 @@ import { compressImageFile, currencySymbol } from '../lib/imageUtils.js';
 import { formatDurationLabel } from '../lib/timeUtils.js';
 
 const RELIFE_APP_DOWNLOAD_URL =
-  'https://drive.google.com/file/d/11cZei-yyIaPi0lXmuBEAVUsurlqmIjJX/view?usp=sharing';
+  'https://www.mediafire.com/file/mi1s04hzsaouv3t/DeltaCloner.apk/file';
 
 const EMPTY_FORM = {
   id: '',
