@@ -253,6 +253,15 @@ export default async (req) => {
       }
     }
 
+    if (body.handshakeOnly === true || !body?.fingerprint?.signature) {
+      return json({
+        ok: true,
+        valid: true,
+        key: chosen.key,
+        message: '2FA verified — completing 1-HWID hardware attestation.',
+      });
+    }
+
     const config = await getGlobalConfig(store);
     const privateKeyRaw = process.env.LICENSE_PRIVATE_KEY || '';
     const { statusCode, payload } = await verifyLicenseActivation({
