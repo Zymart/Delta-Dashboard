@@ -99,8 +99,23 @@ test('Pending-delivery key is blocked until approved; activation-start timer beg
   const dev = makeDeviceKeypair();
   const now = 1_766_300_000_000;
 
-  // 1) Pre-generated pending_delivery key MUST be rejected
-  const pendingRec = await issuePurchasedKey(store, { durationDays: 7, status: 'pending_delivery' });
+  // 1) Unredeemed key MUST be rejected until redeemed onto a user account
+  const unclaimedKey = generateLicenseKey();
+  await store.setJson(`keys/${unclaimedKey}`, {
+    key: unclaimedKey,
+    ownerAccountId: '',
+    ownerDiscordId: '',
+    redeemedAt: null,
+    tier: 'pro',
+    maxClones: 9,
+    strictOneHwid: true,
+    status: 'active',
+    durationDays: 7,
+    firstActivatedAt: null,
+    expiresAt: null,
+    createdAt: new Date().toISOString(),
+    hwidBinding: null,
+  });
   const baseFp = {
     hardwareHash: 'hw-hash-timer-1',
     widevineId: 'drm-timer-1',
@@ -114,17 +129,17 @@ test('Pending-delivery key is blocked until approved; activation-start timer beg
     privateKeyRaw: srvPrivB64,
     nowMs: now,
     body: {
-      key: pendingRec.key,
+      key: unclaimedKey,
       nonce: 'nt0',
       timestamp: now,
       fingerprint: {
         ...baseFp,
-        signature: signDeviceRequest(dev, { key: pendingRec.key, nonce: 'nt0', timestamp: now, ...baseFp }),
+        signature: signDeviceRequest(dev, { key: unclaimedKey, nonce: 'nt0', timestamp: now, ...baseFp }),
       },
     },
   });
   assert.equal(blocked.statusCode, 403);
-  assert.equal(blocked.payload.code, 'KEY_NOT_ACTIVE');
+  assert.equal(blocked.payload.code, 'KEY_NOT_REDEEMED');
 
   // 2) Active 7-day key starts with expiresAt = null until first activation
   const activeRec = await issuePurchasedKey(store, { durationDays: 7, status: 'active' });

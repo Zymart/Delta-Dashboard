@@ -1,4 +1,5 @@
 import {
+  attachKeyToUser,
   getGlobalConfig,
   getKeysForUser,
   getLicenseStore,
@@ -26,14 +27,86 @@ export default async (req) => {
     });
   }
 
-  const rawKeys = await getKeysForUser(store, {
+  let rawKeys = await getKeysForUser(store, {
     accountId: session.accountId,
     discordId: session.discordId,
   });
 
+  let redeemedKey = '';
+
   if (req.method === 'POST') {
     const body = await req.json().catch(() => ({}));
-    if (typeof body.webhookUrl === 'string') {
+    const action = String(body.action || '').trim();
+
+    if (action === 'redeemKey') {
+      if (!session.isOwner && (!session.emailVerified || !session.discordConnected)) {
+        return json(
+          { error: 'Verify your Gmail and connect your Discord account before redeeming a key.' },
+          403
+        );
+      }
+
+      const code = String(body.key || '').trim().toUpperCase().replace(/\s+/g, '');
+      if (!code || code.length < 8 || code.length > 64) {
+        return json({ error: 'Enter a valid ReLife key.' }, 400);
+      }
+
+      const rec = await store.getJson(`keys/${code}`);
+      if (!rec) {
+        return json({ error: 'Invalid key — check for typos and try again.' }, 404);
+      }
+      if (rec.status === 'banned') {
+        return json({ error: 'This key has been revoked by the owner.' }, 403);
+      }
+      if (rec.status !== 'active') {
+        return json({ error: 'This key is not active.' }, 403);
+      }
+      if (rec.expiresAt && new Date(rec.expiresAt).getTime() <= Date.now()) {
+        return json({ error: 'This key has already expired.' }, 403);
+      }
+
+      const alreadyOwnedByMe =
+        (session.accountId && rec.ownerAccountId === session.accountId) ||
+        (session.discordId && rec.ownerDiscordId === session.discordId);
+      if (alreadyOwnedByMe) {
+        return json({ error: 'This key is already redeemed on your account.' }, 409);
+      }
+
+      const isAlreadyClaimed = Boolean(
+        rec.redeemedAt ||
+          rec.ownerAccountId ||
+          (rec.ownerDiscordId && rec.ownerDiscordId !== 'manual') ||
+          rec.hwidBinding
+      );
+      if (isAlreadyClaimed) {
+        return json({ error: 'This key has already been redeemed by another account.' }, 409);
+      }
+
+      const nowIso = new Date().toISOString();
+      rec.ownerAccountId = String(session.accountId || '');
+      rec.ownerEmail = String(session.email || '');
+      rec.ownerDiscordId = String(session.discordId || '');
+      rec.ownerUsername = String(session.username || '');
+      rec.ownerGlobalName = String(session.globalName || session.username || '');
+      rec.ownerAvatar = String(session.avatar || '');
+      rec.redeemedAt = nowIso;
+      if (!rec.webhookUrl && session.account?.webhookUrl) {
+        rec.webhookUrl = session.account.webhookUrl;
+      }
+
+      await store.setJson(`keys/${rec.key}`, rec);
+      await attachKeyToUser(store, {
+        accountId: session.accountId,
+        discordId: session.discordId,
+        key: rec.key,
+      });
+
+      redeemedKey = rec.key;
+      rawKeys = await getKeysForUser(store, {
+        accountId: session.accountId,
+        discordId: session.discordId,
+      });
+    } else if (typeof body.webhookUrl === 'string') {
       const cleaned = body.webhookUrl.trim();
       if (
         cleaned &&
@@ -77,6 +150,7 @@ export default async (req) => {
     oauthConfigured,
     mailerConfigured,
     isOwner: session.isOwner,
+    redeemedKey,
     user: {
       accountId: session.accountId,
       email: session.email,

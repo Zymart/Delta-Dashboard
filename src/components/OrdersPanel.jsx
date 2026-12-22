@@ -1,15 +1,7 @@
-import { useState } from 'react';
-import { ReceiptText, Clock, CheckCircle2, XCircle, Copy, Check, RefreshCw } from 'lucide-react';
+import { ReceiptText, Clock, CheckCircle2, XCircle, RefreshCw, KeyRound } from 'lucide-react';
 import { currencySymbol } from '../lib/imageUtils.js';
 
-export default function OrdersPanel({ orders, loading, onRefresh }) {
-  const [copiedId, setCopiedId] = useState('');
-
-  function copyKey(text, id) {
-    navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(''), 1800);
-  }
+export default function OrdersPanel({ orders, loading, onRefresh, onGoRedeem }) {
 
   return (
     <div className="space-y-4">
@@ -91,31 +83,26 @@ export default function OrdersPanel({ orders, loading, onRefresh }) {
                   </div>
                 </div>
 
-                {(o.deliveredKey || o.ownerMessage) && (
-                  <div className="mt-4 relife-subcard rounded-xl p-4 space-y-2">
-                    <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#86EFAC]">
-                      {isApproved ? 'Owner Delivery / Message' : 'Order Update'}
-                    </div>
-                    {o.deliveredKey && (
-                      <div className="flex items-center justify-between gap-2 rounded-lg border border-[#22C55E]/40 bg-black/60 px-3 py-2">
-                        <code className="min-w-0 truncate font-mono text-sm font-bold text-[#22C55E]">
-                          {o.deliveredKey}
-                        </code>
+                {o.ownerMessage && (
+                  <div className="mt-4 relife-subcard rounded-xl p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#86EFAC]">
+                        {isApproved ? 'Seller Delivery Message' : 'Order Update'}
+                      </div>
+                      {isApproved && onGoRedeem && (
                         <button
                           type="button"
-                          onClick={() => copyKey(o.deliveredKey, o.id)}
-                          className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md bg-[#22C55E] px-2.5 py-1 text-[11px] font-bold text-[#04060A]"
+                          onClick={onGoRedeem}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#22C55E] px-3 py-1 text-[11px] font-bold text-[#04060A] hover:bg-[#16A34A]"
                         >
-                          {copiedId === o.id ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                          {copiedId === o.id ? 'Copied' : 'Copy'}
+                          <KeyRound className="h-3 w-3" />
+                          Redeem Key in My Keys
                         </button>
-                      </div>
-                    )}
-                    {o.ownerMessage && (
-                      <p className="whitespace-pre-wrap text-xs leading-relaxed text-[#E2E8F0]">
-                        {o.ownerMessage}
-                      </p>
-                    )}
+                      )}
+                    </div>
+                    <p className="whitespace-pre-wrap select-all text-xs leading-relaxed text-[#E2E8F0]">
+                      {o.ownerMessage}
+                    </p>
                   </div>
                 )}
               </div>

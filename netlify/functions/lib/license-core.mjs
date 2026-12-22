@@ -56,7 +56,19 @@ export async function verifyLicenseActivation({
     return fail(403, 'KEY_BANNED', 'This license key has been revoked by the owner.');
   }
   if (record.status !== 'active') {
-    return fail(403, 'KEY_NOT_ACTIVE', 'This license key is pending approval and not active yet.');
+    return fail(403, 'KEY_NOT_ACTIVE', 'This license key is not active yet.');
+  }
+  const isClaimed = Boolean(
+    record.redeemedAt ||
+      record.ownerAccountId ||
+      (record.ownerDiscordId && record.ownerDiscordId !== 'manual')
+  );
+  if (!isClaimed) {
+    return fail(
+      403,
+      'KEY_NOT_REDEEMED',
+      'Redeem this key on your ReLife Dashboard (My Keys tab) before activating in the app.'
+    );
   }
 
   if (record.expiresAt && new Date(record.expiresAt).getTime() < nowMs) {
@@ -231,12 +243,20 @@ export async function verifyLicenseActivation({
 
 export function sanitizeKeyForClient(rec) {
   if (!rec) return null;
+  const isRedeemed = Boolean(
+    rec.redeemedAt ||
+      rec.ownerAccountId ||
+      (rec.ownerDiscordId && rec.ownerDiscordId !== 'manual')
+  );
   return {
     key: rec.key,
-    ownerDiscordId: rec.ownerDiscordId,
-    ownerUsername: rec.ownerUsername,
-    ownerGlobalName: rec.ownerGlobalName,
-    ownerAvatar: rec.ownerAvatar,
+    label: rec.label || '',
+    isRedeemed,
+    redeemedAt: rec.redeemedAt || null,
+    ownerDiscordId: rec.ownerDiscordId || '',
+    ownerUsername: rec.ownerUsername || '',
+    ownerGlobalName: rec.ownerGlobalName || '',
+    ownerAvatar: rec.ownerAvatar || '',
     tier: rec.tier,
     maxClones: rec.maxClones,
     strictOneHwid: Boolean(rec.strictOneHwid),

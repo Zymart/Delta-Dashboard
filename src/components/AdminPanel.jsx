@@ -45,6 +45,9 @@ export default function AdminPanel() {
   const [newTier, setNewTier] = useState('pro');
   const [newMaxClones, setNewMaxClones] = useState(9);
   const [newDays, setNewDays] = useState(30);
+  const [newQty, setNewQty] = useState(1);
+  const [justCreatedKeys, setJustCreatedKeys] = useState([]);
+  const [keyFilter, setKeyFilter] = useState('all'); // all | unclaimed | redeemed | bound
 
   const [driveUrl, setDriveUrl] = useState('');
   const [apkUrl, setApkUrl] = useState('');
@@ -98,6 +101,9 @@ export default function AdminPanel() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || json.message || 'Action failed');
+      if (payload.action === 'createKey' && Array.isArray(json.licenses)) {
+        setJustCreatedKeys(json.licenses.map((x) => x.key));
+      }
       setNotice(msg || 'Updated');
       await loadAdmin();
     } catch (e) {
@@ -120,10 +126,14 @@ export default function AdminPanel() {
   }
 
   const keys = (data?.keys || []).filter((k) => {
+    if (keyFilter === 'unclaimed' && k.isRedeemed) return false;
+    if (keyFilter === 'redeemed' && !k.isRedeemed) return false;
+    if (keyFilter === 'bound' && !k.hwidBound) return false;
     const q = query.trim().toLowerCase();
     if (!q) return true;
     return (
       k.key.toLowerCase().includes(q) ||
+      (k.label || '').toLowerCase().includes(q) ||
       (k.ownerUsername || '').toLowerCase().includes(q) ||
       (k.ownerDiscordId || '').toLowerCase().includes(q) ||
       (k.boundDeviceLabel || '').toLowerCase().includes(q)
@@ -432,20 +442,20 @@ export default function AdminPanel() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="flex items-center gap-2 text-sm font-semibold text-[#F8FAFC]">
                 <Plus className="h-4 w-4 text-[#22C55E]" />
-                Generate Custom Key
+                Generate Redeemable Keys (Unclaimed)
               </h3>
               <span className="text-[11px] text-sky-300">
-                Timer only starts when the client first activates the key in the ReLife app.
+                Not tied to any client until redeemed in My Keys • Timer starts only on first app login.
               </span>
             </div>
-            <div className="grid gap-3 sm:grid-cols-5 items-end">
+            <div className="grid gap-3 sm:grid-cols-6 items-end">
               <div className="sm:col-span-2">
-                <label className="mb-1 block text-[11px] font-medium text-[#94A3B8]">Buyer Label / Discord Tag</label>
+                <label className="mb-1 block text-[11px] font-medium text-[#94A3B8]">Note / Batch Label (Optional)</label>
                 <input
                   type="text"
                   value={newLabel}
                   onChange={(e) => setNewLabel(e.target.value)}
-                  placeholder="Buyer name / Discord tag"
+                  placeholder="e.g. Monthly Pro Stock"
                   className="w-full rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 text-sm text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
                 />
               </div>
@@ -453,69 +463,149 @@ export default function AdminPanel() {
                 <label className="mb-1 block text-[11px] font-medium text-[#94A3B8]">Plan Tier</label>
                 <select
                   value={newTier}
-                  onChange={(e) => setNewTier(e.target.value)}
+                  onChange={(e) => {
+                    const t = e.target.value;
+                    setNewTier(t);
+                    setNewMaxClones(t === 'starter' ? 4 : 9);
+                  }}
                   className="w-full rounded-lg border border-white/15 bg-[#04070C] px-3 py-2 text-sm text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
                 >
-                  <option value="starter">Starter</option>
-                  <option value="pro">Pro</option>
-                  <option value="owner">Owner</option>
+                  <option value="starter">Starter (4)</option>
+                  <option value="pro">Pro (9)</option>
+                  <option value="owner">Owner (9)</option>
                 </select>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-[#94A3B8]">Max Clones</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={9}
-                    value={newMaxClones}
-                    onChange={(e) => setNewMaxClones(Number(e.target.value))}
-                    className="w-full rounded-lg border border-white/15 bg-[#04070C] px-2.5 py-2 text-sm text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
-                  />
-                </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[#94A3B8]">Timer (Days)</label>
                   <input
                     type="number"
                     min={0}
                     value={newDays}
-                    onChange={(e) => setNewDays(Number(e.target.value))}
+                    onChange={(e) => setNewDays(Math.max(0, Number(e.target.value)))}
                     placeholder="0 = Lifetime"
                     className="w-full rounded-lg border border-white/15 bg-[#04070C] px-2.5 py-2 text-sm text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
                   />
                 </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[#94A3B8]">Qty (1-20)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={newQty}
+                    onChange={(e) => setNewQty(Math.max(1, Math.min(20, Number(e.target.value) || 1)))}
+                    className="w-full rounded-lg border border-white/15 bg-[#04070C] px-2.5 py-2 text-sm text-[#F8FAFC] focus:border-[#22C55E] focus:outline-none"
+                  />
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  postAdmin(
-                    {
-                      action: 'createKey',
-                      label: newLabel || 'Customer Key',
-                      tier: newTier,
-                      maxClones: newMaxClones,
-                      daysValid: newDays,
-                    },
-                    `Created 1-HWID key (${formatDurationLabel(newDays)} — starts on first app activation).`
-                  )
-                }
-                className="cursor-pointer rounded-lg bg-[#22C55E] px-4 py-2 text-sm font-semibold text-[#0F172A] transition hover:opacity-90"
-              >
-                Create Key
-              </button>
+              <div className="sm:col-span-2 flex flex-col gap-1.5">
+                <div className="flex flex-wrap gap-1">
+                  {[
+                    { l: '7d', d: 7 },
+                    { l: '14d', d: 14 },
+                    { l: '30d', d: 30 },
+                    { l: 'Lifetime', d: 0 },
+                  ].map((p) => (
+                    <button
+                      key={p.l}
+                      type="button"
+                      onClick={() => setNewDays(p.d)}
+                      className={`cursor-pointer rounded border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                        Number(newDays) === p.d
+                          ? 'border-[#22C55E] bg-[#22C55E]/20 text-[#86EFAC]'
+                          : 'border-white/12 bg-black/40 text-[#94A3B8] hover:text-white'
+                      }`}
+                    >
+                      {p.l}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    postAdmin(
+                      {
+                        action: 'createKey',
+                        label: newLabel,
+                        tier: newTier,
+                        maxClones: newMaxClones,
+                        daysValid: newDays,
+                        quantity: newQty,
+                      },
+                      `Generated ${newQty} redeemable key(s) (${formatDurationLabel(newDays)} • unclaimed until redeemed).`
+                    )
+                  }
+                  className="cursor-pointer rounded-lg bg-[#22C55E] px-4 py-2 text-sm font-semibold text-[#0F172A] transition hover:opacity-90"
+                >
+                  Generate {newQty > 1 ? `${newQty} Keys` : 'Key'}
+                </button>
+              </div>
             </div>
+
+            {justCreatedKeys.length > 0 && (
+              <div className="rounded-lg border border-[#22C55E]/40 bg-[#22C55E]/[0.07] p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#86EFAC]">
+                    Ready to Send (Copy &amp; paste into an Order Queue message):
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyText(justCreatedKeys.join('\n'))}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded bg-[#22C55E] px-2.5 py-1 text-[11px] font-bold text-[#04060A]"
+                  >
+                    {copiedKey === justCreatedKeys.join('\n') ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                    {justCreatedKeys.length > 1 ? 'Copy All' : 'Copy Key'}
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {justCreatedKeys.map((code) => (
+                    <button
+                      key={code}
+                      type="button"
+                      onClick={() => copyText(code)}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#22C55E]/30 bg-black/60 px-2.5 py-1 font-mono text-xs font-bold text-white hover:border-[#22C55E]"
+                    >
+                      {code}
+                      {copiedKey === code ? <Check className="h-3 w-3 text-[#22C55E]" /> : <Copy className="h-3 w-3 text-[#94A3B8]" />}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="rounded-xl border border-white/10 bg-[#0A0E15] p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-[#F8FAFC]">All Issued Keys ({keys.length})</h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-semibold text-[#F8FAFC]">All Issued Keys ({keys.length})</h3>
+                <div className="flex gap-1 rounded-lg border border-white/10 bg-[#04070C] p-0.5">
+                  {[
+                    { id: 'all', label: 'All' },
+                    { id: 'unclaimed', label: 'Unclaimed' },
+                    { id: 'redeemed', label: 'Redeemed' },
+                    { id: 'bound', label: 'HWID Bound' },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setKeyFilter(f.id)}
+                      className={`cursor-pointer rounded-md px-2 py-1 text-[10.5px] font-semibold transition ${
+                        keyFilter === f.id ? 'bg-[#22C55E] text-[#04060A]' : 'text-[#94A3B8] hover:text-white'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="relative w-full sm:w-72">
                 <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#94A3B8]" />
                 <input
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search key, Discord user, device..."
+                  placeholder="Search key, label, user, device..."
                   className="w-full rounded-lg border border-white/15 bg-[#04070C] py-1.5 pl-9 pr-3 text-sm text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#22C55E] focus:outline-none"
                 />
               </div>
@@ -594,7 +684,18 @@ export default function AdminPanel() {
                       </div>
                       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#94A3B8]">
                         <span>
-                          User: {k.ownerGlobalName || k.ownerUsername} ({k.ownerDiscordId})
+                          {k.isRedeemed ? (
+                            <>
+                              Redeemed by:{' '}
+                              <span className="font-semibold text-white">
+                                {k.ownerGlobalName || k.ownerUsername || k.ownerDiscordId}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="font-semibold text-sky-300">
+                              UNCLAIMED (Ready to Redeem{k.label ? ` • ${k.label}` : ''})
+                            </span>
+                          )}
                         </span>
                         <span>
                           HWID:{' '}
@@ -603,7 +704,7 @@ export default function AdminPanel() {
                               {k.boundDeviceLabel} ({k.hwidPreview})
                             </span>
                           ) : (
-                            <span className="text-sky-300">Unbound (1-device slot ready)</span>
+                            <span className="text-sky-300">No device connected</span>
                           )}
                         </span>
                         {k.lastSpoofReason && <span className="text-amber-300">Alert: {k.lastSpoofReason}</span>}

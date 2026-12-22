@@ -66,6 +66,8 @@ export default function App() {
   const [copiedKey, setCopiedKey] = useState('');
   const [webhookInput, setWebhookInput] = useState('');
   const [savingWebhook, setSavingWebhook] = useState(false);
+  const [redeemInput, setRedeemInput] = useState('');
+  const [redeeming, setRedeeming] = useState(false);
   const [bannerMsg, setBannerMsg] = useState('');
   const [bannerErr, setBannerErr] = useState('');
 
@@ -196,6 +198,34 @@ export default function App() {
     navigator.clipboard.writeText(code);
     setCopiedKey(code);
     setTimeout(() => setCopiedKey(''), 1800);
+  }
+
+  async function redeemKey(e) {
+    e.preventDefault();
+    const cleaned = redeemInput.trim().toUpperCase();
+    if (!cleaned) return;
+    setRedeeming(true);
+    setBannerErr('');
+    setBannerMsg('');
+    try {
+      const res = await fetch('/api/me', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'redeemKey', key: cleaned }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not redeem key.');
+      setState(data);
+      setRedeemInput('');
+      setBannerMsg(
+        `Redeemed ${data.redeemedKey || cleaned}! It is now dedicated to your account — sign into the ReLife app to pick and activate it.`
+      );
+    } catch (err) {
+      setBannerErr(err.message);
+    } finally {
+      setRedeeming(false);
+    }
   }
 
   async function saveWebhook(e) {
@@ -487,7 +517,12 @@ export default function App() {
 
             {tab === 'orders' &&
               (onboardingComplete ? (
-                <OrdersPanel orders={orders} loading={ordersLoading} onRefresh={() => fetchOrders(false)} />
+                <OrdersPanel
+                  orders={orders}
+                  loading={ordersLoading}
+                  onRefresh={() => fetchOrders(false)}
+                  onGoRedeem={() => navigate('/keys')}
+                />
               ) : (
                 <AuthRequiredCard onLogin={() => navigate('/login')} title="Log in to view your Orders" />
               ))}
@@ -552,16 +587,46 @@ export default function App() {
               (onboardingComplete ? (
                 <div className="grid gap-5 lg:grid-cols-3">
                   <div className="space-y-5 lg:col-span-2">
+                    {/* Redeem Key Card */}
+                    <form onSubmit={redeemKey} className="relife-card rounded-2xl border border-[#22C55E]/35 p-5 sm:p-6">
+                      <div className="flex items-center gap-2.5">
+                        <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#22C55E]/35 bg-[#22C55E]/15 text-[#22C55E]">
+                          <KeyRound className="h-4 w-4" />
+                        </div>
+                        <div>
+                          <h3 className="text-sm font-bold text-white">Redeem a ReLife Key</h3>
+                          <p className="text-xs text-[#94A3B8]">
+                            Paste the key from your Orders delivery message to claim it onto your account. Timer stays paused until first app use.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
+                        <input
+                          type="text"
+                          required
+                          value={redeemInput}
+                          onChange={(e) => setRedeemInput(e.target.value.toUpperCase())}
+                          placeholder="RL-XXXX-XXXX-XXXX-XXXX"
+                          className="relife-subcard min-w-0 flex-1 rounded-xl px-3.5 py-2.5 font-mono text-sm font-bold tracking-[0.08em] text-[#22C55E] placeholder-[#64748B] focus:border-[#22C55E]/70 focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={redeeming || !redeemInput.trim()}
+                          className="cursor-pointer whitespace-nowrap rounded-xl bg-[#22C55E] px-5 py-2.5 text-xs font-bold text-[#04060A] transition hover:bg-[#16A34A] disabled:opacity-50"
+                        >
+                          {redeeming ? 'Redeeming...' : 'Redeem Key'}
+                        </button>
+                      </div>
+                    </form>
+
                     {keys.length === 0 ? (
                       <div className="relife-card rounded-2xl p-8 text-center space-y-3">
                         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-white/12 bg-white/[0.04] text-[#94A3B8]">
                           <KeyRound className="h-6 w-6" />
                         </div>
-                        <h3 className="text-base font-bold text-white">No Active ReLife Key Yet</h3>
+                        <h3 className="text-base font-bold text-white">No Redeemed Keys Yet</h3>
                         <p className="mx-auto max-w-md text-xs leading-relaxed text-[#94A3B8]">
-                          ReLife keys are issued when your subscription order is approved. Purchase a product with{' '}
-                          <strong className="text-[#86EFAC]">ReLife Sub Included</strong> to unlock the app — your
-                          timer only starts when you first activate it on your phone!
+                          Buy a subscription in Products, copy the key sent in your Orders tab, and redeem it above. Once redeemed, you never have to type your key in the app — just log in and pick an available key!
                         </p>
                         <button
                           type="button"
@@ -684,8 +749,7 @@ export default function App() {
                                   </div>
                                 ) : (
                                   <div className="mt-2 text-xs leading-relaxed text-[#94A3B8]">
-                                    Sign into the ReLife Android app with your Gmail &amp; password (or paste this key)
-                                    to bind your 1 physical HWID and start the subscription timer.
+                                    No device connected yet. Open ReLife on your phone, log in with your Gmail &amp; password, and select this key to bind your 1 HWID and start the timer.
                                   </div>
                                 )}
                               </div>
@@ -761,10 +825,10 @@ export default function App() {
 
                       <ol className="mt-4 space-y-3 text-xs leading-relaxed text-[#94A3B8]">
                         {[
-                          'Download and install the ReLife APK on your Android device.',
-                          'Open ReLife and sign in with your Gmail & ReLife password.',
-                          'Check your Website Notifications tab for your 6-digit verification code.',
-                          'Enter the code in ReLife to bind your device and start your timer.',
+                          'Redeem your key above so it is linked to your account.',
+                          'Download and open the ReLife APK, then log in with your Gmail & password.',
+                          'Enter the 6-digit code sent to your Website Notifications tab.',
+                          'Pick any available (unused) key on your account to bind & start your timer.',
                         ].map((txt, i) => (
                           <li key={i} className="flex items-start gap-2.5">
                             <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-white/12 bg-white/[0.04] font-mono text-[10px] font-bold text-[#86EFAC]">

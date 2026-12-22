@@ -1,7 +1,6 @@
 import { generateLicenseKey, safeEqualHex, sha256Hex } from './lib/crypto.mjs';
 import {
   appendKeyToIndex,
-  attachKeyToUser,
   fetchGithubLatestAppVersion,
   getAccountById,
   getAllKeyRecords,
@@ -55,6 +54,7 @@ export default async (req) => {
     const sanitized = records.map(sanitizeKeyForClient);
     const stats = {
       totalKeys: sanitized.length,
+      unclaimedKeys: sanitized.filter((k) => !k.isRedeemed && k.status === 'active').length,
       boundDevices: sanitized.filter((k) => k.hwidBound).length,
       bannedKeys: sanitized.filter((k) => k.status === 'banned').length,
       blockedSpoofs: sanitized.reduce((acc, k) => acc + (k.spoofAttempts || 0), 0),
@@ -67,48 +67,51 @@ export default async (req) => {
     const action = String(body.action || '');
 
     if (action === 'createKey') {
-      let newKey = generateLicenseKey();
-      while (await store.getJson(`keys/${newKey}`)) {
-        newKey = generateLicenseKey();
-      }
       const now = new Date().toISOString();
       const durationDays = Math.max(0, Math.min(3650, Math.floor(Number(body.daysValid || 0))));
-      const ownerDiscordId = String(body.discordId || 'manual').trim();
+      const quantity = Math.max(1, Math.min(20, Math.floor(Number(body.quantity || 1))));
+      const label = String(body.label || '').trim().slice(0, 80);
+      const tier = ['starter', 'pro', 'owner'].includes(String(body.tier || '')) ? String(body.tier) : 'pro';
+      const maxClones = Math.max(1, Math.min(9, Number(body.maxClones || (tier === 'starter' ? 4 : 9))));
 
-      const rec = {
-        key: newKey,
-        ownerAccountId: String(body.accountId || '').trim(),
-        ownerDiscordId,
-        ownerUsername: String(body.label || 'Manual Key').trim(),
-        ownerGlobalName: String(body.label || 'Manual Key').trim(),
-        ownerAvatar: '',
-        tier: String(body.tier || 'pro'),
-        maxClones: Math.max(1, Math.min(9, Number(body.maxClones || 9))),
-        strictOneHwid: true,
-        status: 'active',
-        durationDays,
-        firstActivatedAt: null,
-        expiresAt: null, // Starts only when first activated in the ReLife app!
-        createdAt: now,
-        lastSeenAt: null,
-        hwidBinding: null,
-        spoofAttempts: 0,
-        lastSpoofReason: '',
-        lastSpoofAt: null,
-        telemetry: null,
-        webhookUrl: '',
-      };
-
-      await store.setJson(`keys/${newKey}`, rec);
-      await appendKeyToIndex(store, newKey);
-      if (ownerDiscordId && ownerDiscordId !== 'manual') {
-        await attachKeyToUser(store, {
-          accountId: rec.ownerAccountId,
-          discordId: ownerDiscordId,
+      const created = [];
+      for (let i = 0; i < quantity; i++) {
+        let newKey = generateLicenseKey();
+        while (await store.getJson(`keys/${newKey}`)) {
+          newKey = generateLicenseKey();
+        }
+        // Unclaimed redeemable key — NOT tied to any specific client until they redeem it in My Keys!
+        const rec = {
           key: newKey,
-        });
+          label,
+          ownerAccountId: '',
+          ownerEmail: '',
+          ownerDiscordId: '',
+          ownerUsername: '',
+          ownerGlobalName: '',
+          ownerAvatar: '',
+          redeemedAt: null,
+          tier,
+          maxClones,
+          strictOneHwid: true,
+          status: 'active',
+          durationDays,
+          firstActivatedAt: null,
+          expiresAt: null, // Timer starts ONLY when first activated in the ReLife app!
+          createdAt: now,
+          lastSeenAt: null,
+          hwidBinding: null,
+          spoofAttempts: 0,
+          lastSpoofReason: '',
+          lastSpoofAt: null,
+          telemetry: null,
+          webhookUrl: '',
+        };
+        await store.setJson(`keys/${newKey}`, rec);
+        await appendKeyToIndex(store, newKey);
+        created.push(sanitizeKeyForClient(rec));
       }
-      return json({ ok: true, license: sanitizeKeyForClient(rec) });
+      return json({ ok: true, license: created[0], licenses: created });
     }
 
     if (action === 'updateKey') {

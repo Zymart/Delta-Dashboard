@@ -1,10 +1,8 @@
 import crypto from 'node:crypto';
 import {
   appendAccountNotification,
-  appendKeyToIndex,
   appendOrderToIndex,
   appendOrderToUser,
-  attachKeyToUser,
   getAllOrders,
   getLicenseStore,
   getOrdersForUser,
@@ -14,7 +12,7 @@ import {
   saveProducts,
 } from './lib/store.mjs';
 import { convertToUsd } from './lib/fx.mjs';
-import { generateLicenseKey, hashRefNo, normalizeRefNo, validateImageDataUrl } from './lib/crypto.mjs';
+import { hashRefNo, normalizeRefNo, validateImageDataUrl } from './lib/crypto.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
 
 const MAX_PENDING_PER_USER = 5;
@@ -39,8 +37,6 @@ function sanitizeOrder(o, includePrivate = false) {
     hasReceipt: Boolean(o.hasReceipt),
     status: o.status || 'pending',
     ownerMessage: o.ownerMessage || '',
-    // Never expose deliveredKey or pre-generated key to the buyer until order is approved!
-    deliveredKey: o.status === 'approved' ? o.deliveredKey || '' : '',
     createdAt: o.createdAt,
     reviewedAt: o.reviewedAt || null,
     ...(includePrivate
@@ -50,7 +46,6 @@ function sanitizeOrder(o, includePrivate = false) {
           discordId: o.discordId,
           discordUsername: o.discordUsername,
           discordGlobalName: o.discordGlobalName,
-          generatedKey: o.generatedKey || '',
         }
       : {}),
   };
@@ -86,7 +81,6 @@ export default async (req) => {
     if (receiptId) {
       const order = await store.getJson(`orders/${receiptId}`);
       if (!order) return json({ error: 'NOT_FOUND' }, 404);
-      // Strict isolation: only the buyer OR the owner can view the receipt image
       if (!session.isOwner && !isOrderOwner(session, order)) {
         return json({ error: 'FORBIDDEN' }, 403);
       }
@@ -136,7 +130,6 @@ export default async (req) => {
         return json({ error: 'Enter a valid transaction Reference No.' }, 400);
       }
 
-      // Per-user pending queue limit (anti-spam)
       const userOrders = await getOrdersForUser(store, session.discordId);
       const pendingCount = userOrders.filter((o) => o.status === 'pending').length;
       if (pendingCount >= MAX_PENDING_PER_USER) {
@@ -146,19 +139,16 @@ export default async (req) => {
         );
       }
 
-      // Prevent reusing a transaction reference number across orders/users
       const refHash = hashRefNo(normRef);
       if (await isRefUsed(store, refHash)) {
         return json({ error: 'This Reference No. has already been submitted on another order.' }, 409);
       }
 
-      // Validate receipt image magic bytes + size
       const receiptChk = validateImageDataUrl(String(body.receiptImage || ''), 1_800_000);
       if (!receiptChk.ok) {
         return json({ error: `Receipt image: ${receiptChk.error}` }, 400);
       }
 
-      // Look up authoritative product record & recompute price server-side
       const products = await getProducts(store);
       const product = products.find((p) => p.id === productId);
       if (!product) return json({ error: 'Product not found.' }, 404);
@@ -200,8 +190,6 @@ export default async (req) => {
         hasReceipt: true,
         status: 'pending',
         ownerMessage: '',
-        generatedKey: '',
-        deliveredKey: '',
         createdAt: nowIso,
         reviewedAt: null,
       };
@@ -215,76 +203,6 @@ export default async (req) => {
       return json({ ok: true, order: sanitizeOrder(order, false) });
     }
 
-    // Owner clicks "Generate Key" inside Order Queue to mint a hardened 1-user key for this buyer
-    // Held in `pending_delivery` until Owner clicks Approve & Send (zero premature leak!)
-    if (action === 'generateOrderKey') {
-      if (!session.isOwner) return json({ error: 'FORBIDDEN' }, 403);
-      const orderId = String(body.orderId || '').trim();
-      const order = await store.getJson(`orders/${orderId}`);
-      if (!order) return json({ error: 'Order not found.' }, 404);
-      if (order.status !== 'pending') {
-        return json({ error: `Order is already ${order.status}.` }, 409);
-      }
-      if (!order.includeRelifeSub) {
-        return json({ error: 'This product does not include a ReLife Subscription.' }, 400);
-      }
-
-      // Reuse already-minted key for this order if owner clicked twice
-      if (order.generatedKey) {
-        const existingRec = await store.getJson(`keys/${order.generatedKey}`);
-        if (existingRec) {
-          return json({
-            ok: true,
-            key: order.generatedKey,
-            durationDays: Number(existingRec.durationDays ?? order.relifeDays ?? 0),
-            order: sanitizeOrder(order, true),
-          });
-        }
-      }
-
-      let newKey = generateLicenseKey();
-      while (await store.getJson(`keys/${newKey}`)) {
-        newKey = generateLicenseKey();
-      }
-      const durationDays = Math.max(0, Math.min(3650, Math.floor(Number(body.durationDays ?? order.relifeDays ?? 0))));
-      const licRec = {
-        key: newKey,
-        ownerAccountId: String(order.accountId || ''),
-        ownerEmail: String(order.buyerEmail || ''),
-        ownerDiscordId: String(order.discordId),
-        ownerUsername: String(order.discordUsername || ''),
-        ownerGlobalName: String(order.discordGlobalName || order.discordUsername || ''),
-        ownerAvatar: '',
-        tier: order.relifeTier === 'starter' ? 'starter' : 'pro',
-        maxClones: Math.max(1, Math.min(9, Number(order.relifeMaxClones || 9))),
-        strictOneHwid: true,
-        status: 'pending_delivery', // Locked until Approve & Send!
-        durationDays,
-        firstActivatedAt: null,
-        expiresAt: null, // Timer starts ONLY when buyer first activates inside the ReLife app!
-        createdAt: nowIso,
-        lastSeenAt: null,
-        hwidBinding: null,
-        spoofAttempts: 0,
-        lastSpoofReason: '',
-        lastSpoofAt: null,
-        telemetry: null,
-        webhookUrl: '',
-        sourceOrderId: orderId,
-      };
-      await store.setJson(`keys/${newKey}`, licRec);
-      order.generatedKey = newKey;
-      order.relifeDays = durationDays;
-      await store.setJson(`orders/${orderId}`, order);
-
-      return json({
-        ok: true,
-        key: newKey,
-        durationDays,
-        order: sanitizeOrder(order, true),
-      });
-    }
-
     if (action === 'approveOrder' || action === 'rejectOrder') {
       if (!session.isOwner) return json({ error: 'FORBIDDEN' }, 403);
       const orderId = String(body.orderId || '').trim();
@@ -294,14 +212,9 @@ export default async (req) => {
         return json({ error: `Order is already ${order.status}.` }, 409);
       }
 
-      const ownerMessage = String(body.ownerMessage || '').trim().slice(0, 1500);
+      const ownerMessage = String(body.ownerMessage || '').trim().slice(0, 2000);
 
       if (action === 'rejectOrder') {
-        // Clean up any pre-generated unapproved key
-        if (order.generatedKey) {
-          await store.deleteKey(`keys/${order.generatedKey}`);
-          order.generatedKey = '';
-        }
         order.status = 'rejected';
         order.ownerMessage =
           ownerMessage || 'Order rejected — please check your payment details or contact support.';
@@ -323,7 +236,7 @@ export default async (req) => {
         return json({ ok: true, order: sanitizeOrder(order, true) });
       }
 
-      // Approve order: decrement stock safely
+      // Approve order: decrement stock safely and send owner's message directly to buyer's Orders tab!
       const products = await getProducts(store);
       const pIdx = products.findIndex((p) => p.id === order.productId);
       if (pIdx >= 0) {
@@ -339,62 +252,8 @@ export default async (req) => {
         await saveProducts(store, products);
       }
 
-      let deliveredKey = String(body.deliveredKey || '').trim().slice(0, 300);
-
-      // Activate pre-generated key OR mint now if owner checked generateRelifeKey
-      if (order.includeRelifeSub && (order.generatedKey || body.generateRelifeKey === true)) {
-        const targetCode = order.generatedKey || '';
-        let licRec = targetCode ? await store.getJson(`keys/${targetCode}`) : null;
-        if (!licRec) {
-          let newKey = generateLicenseKey();
-          while (await store.getJson(`keys/${newKey}`)) {
-            newKey = generateLicenseKey();
-          }
-          const durationDays = Math.max(0, Math.min(3650, Math.floor(Number(order.relifeDays || 0))));
-          licRec = {
-            key: newKey,
-            ownerAccountId: String(order.accountId || ''),
-            ownerEmail: String(order.buyerEmail || ''),
-            ownerDiscordId: String(order.discordId),
-            ownerUsername: String(order.discordUsername || ''),
-            ownerGlobalName: String(order.discordGlobalName || order.discordUsername || ''),
-            ownerAvatar: '',
-            tier: order.relifeTier === 'starter' ? 'starter' : 'pro',
-            maxClones: Math.max(1, Math.min(9, Number(order.relifeMaxClones || 9))),
-            strictOneHwid: true,
-            status: 'active',
-            durationDays,
-            firstActivatedAt: null,
-            expiresAt: null, // Starts only when buyer first activates inside ReLife app!
-            createdAt: nowIso,
-            lastSeenAt: null,
-            hwidBinding: null,
-            spoofAttempts: 0,
-            lastSpoofReason: '',
-            lastSpoofAt: null,
-            telemetry: null,
-            webhookUrl: '',
-            sourceOrderId: orderId,
-          };
-        } else {
-          licRec.status = 'active';
-          licRec.firstActivatedAt = null;
-          licRec.expiresAt = null;
-        }
-        await store.setJson(`keys/${licRec.key}`, licRec);
-        await appendKeyToIndex(store, licRec.key);
-        await attachKeyToUser(store, {
-          accountId: order.accountId,
-          discordId: order.discordId,
-          key: licRec.key,
-        });
-        deliveredKey = licRec.key;
-        order.generatedKey = licRec.key;
-      }
-
       order.status = 'approved';
-      order.ownerMessage = ownerMessage;
-      order.deliveredKey = deliveredKey;
+      order.ownerMessage = ownerMessage || 'Order approved! Thank you for purchasing.';
       order.reviewedAt = nowIso;
       await store.setJson(`orders/${orderId}`, order);
 
@@ -405,9 +264,7 @@ export default async (req) => {
           id: `ord_ok_${Date.now()}`,
           type: 'order_approved',
           title: `Order Approved: ${order.productName}`,
-          message: deliveredKey
-            ? `Your order (${orderId}) was approved! Check your Orders and My Keys tabs to view your key and delivery details.`
-            : `Your order (${orderId}) was approved! Check your Orders tab to read the seller's delivery message.`,
+          message: `Your order (${orderId}) was approved! Open your Orders tab to read the seller's message, then redeem any ReLife key in My Keys.`,
           createdAt: nowIso,
           resolved: true,
         },

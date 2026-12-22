@@ -14,22 +14,30 @@ import {
   attachKeyToUser,
   getAccountByEmailHash,
   getAccountById,
-  getGlobalConfig,
   getKeysForUser,
   getLicenseStore,
   getOwnerDiscordIds,
   saveAccount,
 } from './lib/store.mjs';
-import { verifyLicenseActivation } from './lib/license-core.mjs';
 import { json } from './lib/http.mjs';
 
 const APP_OTP_TTL_MS = 5 * 60 * 1000;
+const SELECT_TTL_MS = 5 * 60 * 1000;
 const LOCKOUT_MS = 10 * 60 * 1000;
 
+function maskKey(k) {
+  const s = String(k || '');
+  if (s.length <= 12) return s;
+  return `${s.slice(0, 7)}-••••-••••-${s.slice(-4)}`;
+}
+
 /**
- * Hardened Android App Login with Website Notification 2FA Code:
+ * Hardened Account-Dedicated Android App Login (NO manual key entry needed!):
  *  Step 1 (`startLogin`): verifies Gmail + scrypt password -> sends 6-digit OTP to Website Notifications tab.
- *  Step 2 (`verifyCode`): verifies single-use 6-digit OTP -> selects user's own key & runs strict 1-HWID attestation!
+ *  Step 2 (`verifyCode`): verifies single-use 6-digit OTP -> returns ALL keys redeemed on this account with live HWID lock status!
+ *                         (Keys bound to another device are strictly marked `selectable: false` and cannot be picked.)
+ *  Step 3 (`selectKey`): consumes single-use `selectionToken` for an available key (no HWID connected, or already bound to THIS device)
+ *                        so Kotlin immediately performs full 2-way ECDSA P-256 hardware keystore attestation via `/api/verify-key`!
  */
 export default async (req) => {
   if (req.method !== 'POST') {
@@ -79,19 +87,15 @@ export default async (req) => {
       return json({ ok: false, message: 'Connect your Discord on the ReLife website first.' }, 403);
     }
 
-    // Confirm the user actually owns at least 1 active, non-expired ReLife key
     const keys = await getKeysForUser(store, { accountId: account.id, discordId: account.discordId });
-    const usable = keys.filter(
-      (k) => k.status === 'active' && (!k.expiresAt || new Date(k.expiresAt).getTime() > now)
-    );
     const ownerIds = getOwnerDiscordIds();
     const isOwner = ownerIds.has(String(account.discordId));
-    if (usable.length === 0 && !isOwner) {
+    if (keys.length === 0 && !isOwner) {
       return json(
         {
           ok: false,
           code: 'NO_SUBSCRIPTION',
-          message: 'No active ReLife Subscription key found on your account. Buy a subscription on the website first.',
+          message: 'No ReLife keys on your account yet. Buy a subscription & redeem your key on the website first.',
         },
         403
       );
@@ -115,7 +119,6 @@ export default async (req) => {
       createdAt: nowIso,
     });
 
-    // Deliver the 6-digit login code straight into the client's Website Notifications tab!
     await appendAccountNotification(store, {
       accountId: account.id,
       discordId: account.discordId,
@@ -143,19 +146,27 @@ export default async (req) => {
   if (action === 'verifyCode') {
     const challengeId = String(body.challengeId || '').trim();
     const code = String(body.code || '').replace(/\D/g, '').trim();
-    const requestedKey = String(body.selectedKey || '').trim().toUpperCase();
 
     if (!challengeId || code.length !== 6) {
-      return json({ valid: false, code: 'INVALID_CODE', message: 'Enter the 6-digit code from your website Notifications.' }, 400);
+      return json(
+        { ok: false, valid: false, code: 'INVALID_CODE', message: 'Enter the 6-digit code from your website Notifications.' },
+        400
+      );
     }
 
     const challenge = await store.getJson(`app_otp/${challengeId}`);
     if (!challenge || challenge.used || now > Number(challenge.expiresAt || 0)) {
-      return json({ valid: false, code: 'CODE_EXPIRED', message: 'Login code expired. Please sign in again.' }, 400);
+      return json(
+        { ok: false, valid: false, code: 'CODE_EXPIRED', message: 'Login code expired. Please sign in again.' },
+        400
+      );
     }
     if (Number(challenge.attempts || 0) >= 5) {
       await store.deleteKey(`app_otp/${challengeId}`);
-      return json({ valid: false, code: 'TOO_MANY_ATTEMPTS', message: 'Too many wrong codes. Please sign in again.' }, 429);
+      return json(
+        { ok: false, valid: false, code: 'TOO_MANY_ATTEMPTS', message: 'Too many wrong codes. Please sign in again.' },
+        429
+      );
     }
 
     const expected = challenge.codeHash;
@@ -163,19 +174,21 @@ export default async (req) => {
     if (!safeEqualHex(expected, actual)) {
       challenge.attempts = Number(challenge.attempts || 0) + 1;
       await store.setJson(`app_otp/${challengeId}`, challenge);
-      return json({ valid: false, code: 'INVALID_CODE', message: `Wrong code (${5 - challenge.attempts} attempts left).` }, 401);
+      return json(
+        { ok: false, valid: false, code: 'INVALID_CODE', message: `Wrong code (${5 - challenge.attempts} attempts left).` },
+        401
+      );
     }
 
-    // Single-use consume
-    challenge.used = true;
+    // Single-use consume OTP
     await store.deleteKey(`app_otp/${challengeId}`);
 
     const account = await getAccountById(store, challenge.accountId);
     if (!account) {
-      return json({ valid: false, code: 'ACCOUNT_NOT_FOUND', message: 'Account not found.' }, 404);
+      return json({ ok: false, valid: false, code: 'ACCOUNT_NOT_FOUND', message: 'Account not found.' }, 404);
     }
 
-    // Mark notification resolved
+    // Mark notification resolved & wipe plaintext code
     if (Array.isArray(account.notifications)) {
       for (const n of account.notifications) {
         if (n.type === 'app_login_code' && !n.resolved) {
@@ -186,97 +199,185 @@ export default async (req) => {
       await saveAccount(store, account);
     }
 
-    const keys = await getKeysForUser(store, { accountId: account.id, discordId: account.discordId });
+    let keys = await getKeysForUser(store, { accountId: account.id, discordId: account.discordId });
     const fpHash = String(body?.fingerprint?.hardwareHash || challenge.hardwareHash || '').trim();
-    const usable = keys.filter(
-      (k) => k.status === 'active' && (!k.expiresAt || new Date(k.expiresAt).getTime() > now)
-    );
 
-    // Choose key strictly from this user's own keys:
-    // 1) Explicit selectedKey if owned by this user
-    // 2) Key already bound to this device's hardwareHash
-    // 3) First unbound key (starts its subscription timer on first activation!)
-    let chosen =
-      (requestedKey && usable.find((k) => k.key === requestedKey)) ||
-      (fpHash && usable.find((k) => k.hwidBinding?.hardwareHash === fpHash)) ||
-      usable.find((k) => !k.hwidBinding) ||
-      usable[0] ||
-      null;
-
-    if (!chosen) {
-      const ownerIds = getOwnerDiscordIds();
-      if (ownerIds.has(String(account.discordId))) {
-        let newKey = generateLicenseKey();
-        while (await store.getJson(`keys/${newKey}`)) {
-          newKey = generateLicenseKey();
-        }
-        chosen = {
-          key: newKey,
-          ownerAccountId: account.id,
-          ownerEmail: account.email,
-          ownerDiscordId: String(account.discordId),
-          ownerUsername: account.discordUsername || account.email.split('@')[0],
-          ownerGlobalName: account.discordGlobalName || account.discordUsername || 'Owner',
-          ownerAvatar: account.discordAvatar || '',
-          tier: 'owner',
-          maxClones: 9,
-          strictOneHwid: true,
-          status: 'active',
-          durationDays: 0,
-          firstActivatedAt: null,
-          expiresAt: null,
-          createdAt: nowIso,
-          lastSeenAt: null,
-          hwidBinding: null,
-          spoofAttempts: 0,
-          lastSpoofReason: '',
-          lastSpoofAt: null,
-          telemetry: null,
-          webhookUrl: account.webhookUrl || '',
-        };
-        await store.setJson(`keys/${newKey}`, chosen);
-        await appendKeyToIndex(store, newKey);
-        await attachKeyToUser(store, {
-          accountId: account.id,
-          discordId: account.discordId,
-          key: newKey,
-        });
-      } else {
-        return json(
-          {
-            valid: false,
-            code: 'NO_ACTIVE_KEY',
-            message: 'No active ReLife key available on your account. Buy a subscription on the website.',
-          },
-          403
-        );
+    // Ensure verified owner always has at least 1 key to select
+    const ownerIds = getOwnerDiscordIds();
+    if (keys.length === 0 && ownerIds.has(String(account.discordId))) {
+      let newKey = generateLicenseKey();
+      while (await store.getJson(`keys/${newKey}`)) {
+        newKey = generateLicenseKey();
       }
+      const ownerRec = {
+        key: newKey,
+        label: 'Owner Master Key',
+        ownerAccountId: account.id,
+        ownerEmail: account.email,
+        ownerDiscordId: String(account.discordId),
+        ownerUsername: account.discordUsername || account.email.split('@')[0],
+        ownerGlobalName: account.discordGlobalName || account.discordUsername || 'Owner',
+        ownerAvatar: account.discordAvatar || '',
+        redeemedAt: nowIso,
+        tier: 'owner',
+        maxClones: 9,
+        strictOneHwid: true,
+        status: 'active',
+        durationDays: 0,
+        firstActivatedAt: null,
+        expiresAt: null,
+        createdAt: nowIso,
+        lastSeenAt: null,
+        hwidBinding: null,
+        spoofAttempts: 0,
+        lastSpoofReason: '',
+        lastSpoofAt: null,
+        telemetry: null,
+        webhookUrl: account.webhookUrl || '',
+      };
+      await store.setJson(`keys/${newKey}`, ownerRec);
+      await appendKeyToIndex(store, newKey);
+      await attachKeyToUser(store, { accountId: account.id, discordId: account.discordId, key: newKey });
+      keys = [ownerRec];
     }
 
-    if (body.handshakeOnly === true || !body?.fingerprint?.signature) {
-      return json({
-        ok: true,
-        valid: true,
-        key: chosen.key,
-        message: '2FA verified — completing 1-HWID hardware attestation.',
-      });
+    if (keys.length === 0) {
+      return json(
+        {
+          ok: false,
+          valid: false,
+          code: 'NO_KEYS',
+          message: 'No keys redeemed on your account yet. Redeem a key in My Keys on the website first.',
+        },
+        403
+      );
     }
 
-    const config = await getGlobalConfig(store);
-    const privateKeyRaw = process.env.LICENSE_PRIVATE_KEY || '';
-    const { statusCode, payload } = await verifyLicenseActivation({
-      store,
-      body: {
-        ...body,
-        key: chosen.key,
-      },
-      privateKeyRaw,
-      deltaDriveUrl: config.deltaDriveUrl || '',
-      globalConfig: config,
-      nowMs: now,
+    const selectionToken = `sel_${crypto.randomBytes(16).toString('hex')}`;
+    const keyMap = {};
+    const pickerList = keys.map((k) => {
+      const keyId = sha256Hex(`${selectionToken}:${k.key}`).slice(0, 16);
+      keyMap[keyId] = k.key;
+
+      const expired = Boolean(k.expiresAt && new Date(k.expiresAt).getTime() <= now);
+      const banned = k.status !== 'active';
+      const bound = Boolean(k.hwidBinding);
+      const boundToThisDevice = Boolean(bound && fpHash && k.hwidBinding.hardwareHash === fpHash);
+      const boundToOtherDevice = Boolean(bound && !boundToThisDevice);
+
+      // Users can ONLY pick keys that have NO current HWID connected (or are already bound to THIS exact phone)!
+      const selectable = !banned && !expired && (!bound || boundToThisDevice);
+      const stateReason = banned
+        ? 'BANNED'
+        : expired
+          ? 'EXPIRED'
+          : boundToOtherDevice
+            ? `IN USE (${k.hwidBinding?.deviceLabel || 'Other Device'})`
+            : boundToThisDevice
+              ? 'THIS DEVICE'
+              : 'AVAILABLE (NO DEVICE)';
+
+      return {
+        keyId,
+        keyPreview: maskKey(k.key),
+        label: k.label || '',
+        tier: k.tier || 'pro',
+        maxClones: Number(k.maxClones || 9),
+        durationDays: Number(k.durationDays || 0),
+        firstActivatedAt: k.firstActivatedAt || '',
+        expiresAt: k.expiresAt || '',
+        hwidBound: bound,
+        boundDeviceLabel: k.hwidBinding?.deviceLabel || '',
+        boundToThisDevice,
+        boundToOtherDevice,
+        expired,
+        banned,
+        selectable,
+        stateReason,
+      };
     });
 
-    return json(payload, statusCode);
+    await store.setJson(`app_select/${selectionToken}`, {
+      accountId: account.id,
+      discordId: account.discordId,
+      hardwareHash: fpHash,
+      keyMap,
+      expiresAt: now + SELECT_TTL_MS,
+      createdAt: nowIso,
+    });
+
+    return json({
+      ok: true,
+      step: 'select_key',
+      selectionToken,
+      email: account.email,
+      username: account.discordGlobalName || account.discordUsername || account.email,
+      keys: pickerList,
+      message: 'Code verified! Select an available key to bind to this device.',
+    });
+  }
+
+  if (action === 'selectKey') {
+    const selectionToken = String(body.selectionToken || '').trim();
+    const keyId = String(body.keyId || '').trim();
+    const fpHash = String(body.hardwareHash || '').trim();
+
+    if (!selectionToken || !keyId) {
+      return json({ ok: false, valid: false, code: 'INVALID_SELECTION', message: 'Select an available key first.' }, 400);
+    }
+
+    const sel = await store.getJson(`app_select/${selectionToken}`);
+    if (!sel || now > Number(sel.expiresAt || 0)) {
+      return json({ ok: false, valid: false, code: 'SESSION_EXPIRED', message: 'Key selection timed out. Sign in again.' }, 400);
+    }
+    if (sel.hardwareHash && fpHash && sel.hardwareHash !== fpHash) {
+      return json({ ok: false, valid: false, code: 'DEVICE_MISMATCH', message: 'Device fingerprint mismatch.' }, 403);
+    }
+
+    const rawKey = sel.keyMap?.[keyId];
+    if (!rawKey) {
+      return json({ ok: false, valid: false, code: 'KEY_NOT_FOUND', message: 'Selected key not found.' }, 404);
+    }
+
+    const rec = await store.getJson(`keys/${rawKey}`);
+    if (!rec) {
+      return json({ ok: false, valid: false, code: 'KEY_NOT_FOUND', message: 'License key no longer exists.' }, 404);
+    }
+
+    // Strict server-side ownership & non-used enforcement!
+    const owned =
+      (sel.accountId && rec.ownerAccountId === sel.accountId) ||
+      (sel.discordId && rec.ownerDiscordId === sel.discordId);
+    if (!owned) {
+      return json({ ok: false, valid: false, code: 'FORBIDDEN', message: 'Key does not belong to this account.' }, 403);
+    }
+    if (rec.status !== 'active') {
+      return json({ ok: false, valid: false, code: 'KEY_BANNED', message: 'This key is revoked or inactive.' }, 403);
+    }
+    if (rec.expiresAt && new Date(rec.expiresAt).getTime() <= now) {
+      return json({ ok: false, valid: false, code: 'KEY_EXPIRED', message: 'This key has expired.' }, 403);
+    }
+    if (rec.hwidBinding && (!fpHash || rec.hwidBinding.hardwareHash !== fpHash)) {
+      return json(
+        {
+          ok: false,
+          valid: false,
+          code: 'KEY_IN_USE',
+          message: `This key is already connected to ${rec.hwidBinding.deviceLabel || 'another device'}. Pick an unused key.`,
+        },
+        403
+      );
+    }
+
+    // Consume single-use selectionToken
+    await store.deleteKey(`app_select/${selectionToken}`);
+
+    return json({
+      ok: true,
+      valid: true,
+      key: rec.key,
+      message: 'Key selected — completing hardware attestation.',
+    });
   }
 
   return json({ ok: false, error: 'UNKNOWN_ACTION' }, 400);

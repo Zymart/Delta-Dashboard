@@ -12,9 +12,6 @@ import {
   X,
   KeyRound,
   RefreshCw,
-  Sparkles,
-  Copy,
-  Check,
 } from 'lucide-react';
 import { compressImageFile, currencySymbol } from '../lib/imageUtils.js';
 import { formatDurationLabel } from '../lib/timeUtils.js';
@@ -63,9 +60,6 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
   // Order review state
   const [receiptPreview, setReceiptPreview] = useState('');
   const [msgDrafts, setMsgDrafts] = useState({});
-  const [keyDrafts, setKeyDrafts] = useState({});
-  const [generatingId, setGeneratingId] = useState('');
-  const [copiedId, setCopiedId] = useState('');
 
   async function loadAll(silent = false) {
     if (!silent) setLoading(true);
@@ -83,18 +77,7 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
         if (pJson.rates) setRates(pJson.rates);
       }
       if (oRes.ok) {
-        const list = oJson.orders || [];
-        setOrders(list);
-        // Pre-populate any previously generated key so refreshing keeps it visible
-        setKeyDrafts((prev) => {
-          const next = { ...prev };
-          for (const o of list) {
-            if (o.status === 'pending' && o.generatedKey && !next[o.id]) {
-              next[o.id] = o.generatedKey;
-            }
-          }
-          return next;
-        });
+        setOrders(oJson.orders || []);
       }
     } catch (e) {
       if (!silent) setErr(e.message);
@@ -257,43 +240,6 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
     }
   }
 
-  async function generateKeyForOrder(order) {
-    setGeneratingId(order.id);
-    setErr('');
-    setNotice('');
-    try {
-      const res = await fetch('/api/orders', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          action: 'generateOrderKey',
-          orderId: order.id,
-          durationDays: Number(order.relifeDays || 0),
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to generate key');
-      const mintedKey = json.key;
-      setKeyDrafts((prev) => ({ ...prev, [order.id]: mintedKey }));
-      setMsgDrafts((prev) => {
-        const cur = prev[order.id] || '';
-        if (cur.includes(mintedKey)) return prev;
-        const durationTxt = formatDurationLabel(json.durationDays);
-        const autoMsg = `Thank you for your order!\nYour ReLife Key (${durationTxt}, starts on first app activation): ${mintedKey}`;
-        return { ...prev, [order.id]: cur ? `${cur}\n${autoMsg}` : autoMsg };
-      });
-      setNotice(
-        `Generated 1-user key ${mintedKey} for ${order.discordGlobalName || order.discordUsername} (locked until you click Approve & Send).`
-      );
-      await loadAll(true);
-    } catch (ex) {
-      setErr(ex.message);
-    } finally {
-      setGeneratingId('');
-    }
-  }
-
   async function reviewOrder(order, action) {
     setErr('');
     setNotice('');
@@ -306,15 +252,13 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
           action,
           orderId: order.id,
           ownerMessage: msgDrafts[order.id] || '',
-          deliveredKey: keyDrafts[order.id] || order.generatedKey || '',
-          generateRelifeKey: Boolean(order.includeRelifeSub && (order.generatedKey || keyDrafts[order.id])),
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Action failed');
       setNotice(
         action === 'approveOrder'
-          ? `Approved ${order.id} — key activated & sent to buyer's Orders + My Keys tabs!`
+          ? `Approved ${order.id} and sent your message to the buyer's Orders tab!`
           : `Rejected ${order.id}.`
       );
       await loadAll();
@@ -326,12 +270,6 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
     } catch (ex) {
       setErr(ex.message);
     }
-  }
-
-  function copyKey(text, id) {
-    navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(''), 1800);
   }
 
   const pendingCount = orders.filter((o) => o.status === 'pending').length;
@@ -737,7 +675,6 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
           {orders.map((o) => {
             const sym = currencySymbol(o.currency);
             const isPending = o.status === 'pending';
-            const mintedKey = keyDrafts[o.id] || o.generatedKey || '';
             return (
               <div
                 key={o.id}
@@ -819,62 +756,11 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
 
                 {isPending ? (
                   <div className="relife-subcard rounded-xl p-3.5 space-y-3">
-                    {o.includeRelifeSub && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#22C55E]/30 bg-[#22C55E]/[0.06] px-3 py-2.5">
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="text-xs font-bold text-[#86EFAC]">
-                            1-User ReLife Key ({formatDurationLabel(o.relifeDays)} • starts on first app login)
-                          </div>
-                          {mintedKey ? (
-                            <div className="flex items-center gap-2">
-                              <code className="font-mono text-xs font-bold text-white">{mintedKey}</code>
-                              <button
-                                type="button"
-                                onClick={() => copyKey(mintedKey, o.id)}
-                                className="cursor-pointer rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-white hover:bg-[#22C55E] hover:text-[#04060A]"
-                              >
-                                {copiedId === o.id ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="text-[11px] text-[#94A3B8]">
-                              Click Generate Key to mint a locked 1-user key &amp; insert it into your delivery message.
-                            </div>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          disabled={generatingId === o.id}
-                          onClick={() => generateKeyForOrder(o)}
-                          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#22C55E] px-3.5 py-2 text-xs font-bold text-[#04060A] hover:bg-[#16A34A] disabled:opacity-50"
-                        >
-                          <Sparkles className="h-3.5 w-3.5" />
-                          {generatingId === o.id
-                            ? 'Generating...'
-                            : mintedKey
-                              ? 'Insert Generated Key'
-                              : 'Generate Key'}
-                        </button>
-                      </div>
-                    )}
-
-                    <input
-                      type="text"
-                      value={keyDrafts[o.id] || ''}
-                      onChange={(e) => setKeyDrafts({ ...keyDrafts, [o.id]: e.target.value })}
-                      placeholder={
-                        o.includeRelifeSub
-                          ? 'Generated ReLife Key (auto-filled when you click Generate Key)'
-                          : 'Key / Credential to deliver (optional)'
-                      }
-                      className="w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 font-mono text-xs text-white focus:border-[#22C55E] focus:outline-none"
-                    />
-
                     <textarea
                       rows={3}
                       value={msgDrafts[o.id] || ''}
                       onChange={(e) => setMsgDrafts({ ...msgDrafts, [o.id]: e.target.value })}
-                      placeholder="Message to send to buyer's Orders tab (include key, instructions, notes...)"
+                      placeholder="Write your delivery message for the buyer's Orders tab (e.g. paste a redeemable key generated in Owner Admin → Configure + instructions)..."
                       className="w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-xs text-white focus:border-[#22C55E] focus:outline-none"
                     />
 
@@ -885,7 +771,7 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
                         className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#22C55E] px-4 py-2 text-xs font-bold text-[#04060A] hover:bg-[#16A34A]"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
-                        Approve &amp; Send
+                        Approve &amp; Send Message
                       </button>
                       <button
                         type="button"
@@ -898,14 +784,12 @@ export default function OwnerProductsPanel({ onProductsChanged }) {
                     </div>
                   </div>
                 ) : (
-                  (o.deliveredKey || o.ownerMessage) && (
+                  o.ownerMessage && (
                     <div className="relife-subcard rounded-xl p-3 text-xs space-y-1">
-                      {o.deliveredKey && (
-                        <div className="font-mono font-bold text-[#22C55E]">Key: {o.deliveredKey}</div>
-                      )}
-                      {o.ownerMessage && (
-                        <div className="whitespace-pre-wrap text-[#CBD5E1]">{o.ownerMessage}</div>
-                      )}
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#86EFAC]">
+                        Sent Message
+                      </div>
+                      <div className="whitespace-pre-wrap text-[#CBD5E1]">{o.ownerMessage}</div>
                     </div>
                   )
                 )}
