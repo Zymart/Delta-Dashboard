@@ -7,7 +7,6 @@ import {
   KeyRound,
   RefreshCw,
   CheckCircle2,
-  AlertTriangle,
   LogOut,
 } from 'lucide-react';
 
@@ -15,7 +14,6 @@ export default function AuthPanel({
   mode, // 'login' | 'register' | 'verify_email' | 'connect_discord' | 'forgot' | 'reset'
   initialEmail = '',
   resetToken = '',
-  mailerConfigured = true,
   oauthConfigured = true,
   onNavigate,
   onAuthChanged,
@@ -74,7 +72,7 @@ export default function AuthPanel({
         confirmPassword,
       });
       setResendCooldown(45);
-      setMsg(`6-digit verification code sent to ${data.email}. Check your Gmail inbox or Spam folder.`);
+      setMsg(`Verification code sent to ${data.email}. Check your inbox or spam folder.`);
       await onAuthChanged();
     } catch (ex) {
       setErr(ex.message);
@@ -89,7 +87,7 @@ export default function AuthPanel({
         email,
         code,
       });
-      setMsg('Email verified! Now connect your Discord account to unlock ReLife.');
+      setMsg('Email verified!');
       await onAuthChanged();
       if (data.discordConnected) {
         onNavigate('/products');
@@ -104,7 +102,7 @@ export default function AuthPanel({
     try {
       const data = await postAccount({ action: 'resendCode', email });
       setResendCooldown(45);
-      setMsg(data.message || 'New code sent to your email.');
+      setMsg(data.message || 'New code sent.');
     } catch (ex) {
       setErr(ex.message);
     }
@@ -127,7 +125,7 @@ export default function AuthPanel({
     e.preventDefault();
     try {
       const data = await postAccount({ action: 'forgotPassword', email });
-      setMsg(data.message || 'Reset link sent! Check your Gmail inbox.');
+      setMsg(data.message || 'Reset link sent! Check your inbox.');
     } catch (ex) {
       setErr(ex.message);
     }
@@ -142,10 +140,10 @@ export default function AuthPanel({
         password,
         confirmPassword,
       });
-      setMsg(data.message || 'Password updated! Redirecting to login...');
+      setMsg(data.message || 'Password updated! Redirecting to sign in...');
       setPassword('');
       setConfirmPassword('');
-      setTimeout(() => onNavigate('/login'), 1600);
+      setTimeout(() => onNavigate('/login'), 1500);
     } catch (ex) {
       setErr(ex.message);
     }
@@ -166,33 +164,21 @@ export default function AuthPanel({
           </div>
           <h2 className="text-xl font-bold text-white">
             {mode === 'login' && 'Sign in to ReLife'}
-            {mode === 'register' && 'Create ReLife Account'}
-            {mode === 'verify_email' && 'Verify Your Gmail'}
-            {mode === 'connect_discord' && 'Connect Discord to Continue'}
-            {mode === 'forgot' && 'Forgot Password'}
+            {mode === 'register' && 'Create Account'}
+            {mode === 'verify_email' && 'Verify Your Email'}
+            {mode === 'connect_discord' && 'Connect Discord'}
+            {mode === 'forgot' && 'Reset Password'}
             {mode === 'reset' && 'Set New Password'}
           </h2>
           <p className="text-xs text-[#94A3B8]">
-            {mode === 'login' && 'Log in with your registered Gmail & ReLife password.'}
-            {mode === 'register' && 'Step 1 of 3 • Register with your Gmail and create a ReLife password.'}
-            {mode === 'verify_email' && `Step 2 of 3 • Enter the 6-digit code sent to ${email || 'your Gmail'}.`}
-            {mode === 'connect_discord' && 'Step 3 of 3 • Link your Discord account before accessing ReLife Store & Console.'}
-            {mode === 'forgot' && 'We will send a single-use 15-minute reset link to your Gmail.'}
-            {mode === 'reset' && 'Choose a strong new ReLife password (all older sessions will be logged out).'}
+            {mode === 'login' && 'Sign in with your Gmail and ReLife password.'}
+            {mode === 'register' && 'Enter your Gmail and create a password for ReLife.'}
+            {mode === 'verify_email' && `Enter the 6-digit code sent to ${email || 'your email'}.`}
+            {mode === 'connect_discord' && 'Link your Discord account to complete setup.'}
+            {mode === 'forgot' && 'We will send a password reset link to your Gmail.'}
+            {mode === 'reset' && 'Enter a new password for your ReLife account.'}
           </p>
         </div>
-
-        {!mailerConfigured && (mode === 'register' || mode === 'verify_email' || mode === 'forgot') && (
-          <div className="flex items-start gap-2 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>
-              Email service is not configured yet on Netlify. Owner must add{' '}
-              <code className="font-mono">GMAIL_SMTP_USER</code> &amp;{' '}
-              <code className="font-mono">GMAIL_SMTP_APP_PASSWORD</code> (or{' '}
-              <code className="font-mono">RESEND_API_KEY</code>) in Netlify Env Vars.
-            </span>
-          </div>
-        )}
 
         {err && (
           <div className="rounded-xl border border-[#EF4444]/50 bg-[#EF4444]/10 px-3.5 py-2.5 text-xs text-[#FCA5A5]">
@@ -210,7 +196,7 @@ export default function AuthPanel({
         {mode === 'login' && (
           <form onSubmit={handleLogin} className="space-y-3.5">
             <div>
-              <label className="text-xs font-semibold text-[#CBD5E1]">Gmail Address</label>
+              <label className="text-xs font-semibold text-[#CBD5E1]">Gmail</label>
               <div className="relative mt-1.5">
                 <Mail className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-[#64748B]" />
                 <input
@@ -226,7 +212,7 @@ export default function AuthPanel({
 
             <div>
               <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold text-[#CBD5E1]">ReLife Password</label>
+                <label className="text-xs font-semibold text-[#CBD5E1]">Password</label>
                 <button
                   type="button"
                   onClick={() => onNavigate('/forgot-password')}
@@ -268,19 +254,19 @@ export default function AuthPanel({
                   href="/api/auth-discord"
                   className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-bold text-white transition hover:border-[#5865F2] hover:bg-[#5865F2]/15"
                 >
-                  Continue with Discord (Linked / Owner)
+                  Continue with Discord
                 </a>
               </>
             )}
 
             <p className="pt-1 text-center text-xs text-[#94A3B8]">
-              New to ReLife?{' '}
+              Don&apos;t have an account?{' '}
               <button
                 type="button"
                 onClick={() => onNavigate('/register')}
                 className="cursor-pointer font-bold text-[#22C55E] hover:underline"
               >
-                Register Account
+                Register
               </button>
             </p>
           </form>
@@ -289,7 +275,7 @@ export default function AuthPanel({
         {mode === 'register' && (
           <form onSubmit={handleRegister} className="space-y-3.5">
             <div>
-              <label className="text-xs font-semibold text-[#CBD5E1]">Gmail Address</label>
+              <label className="text-xs font-semibold text-[#CBD5E1]">Gmail</label>
               <input
                 type="email"
                 required
@@ -301,19 +287,16 @@ export default function AuthPanel({
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-[#CBD5E1]">Create ReLife Password</label>
+              <label className="text-xs font-semibold text-[#CBD5E1]">Password</label>
               <input
                 type="password"
                 required
                 minLength={8}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 8 characters (not your Gmail password)"
+                placeholder="Minimum 8 characters"
                 className="relife-subcard mt-1.5 w-full rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-[#64748B] focus:border-[#22C55E] focus:outline-none"
               />
-              <p className="mt-1 text-[10.5px] text-[#64748B]">
-                Create a unique password just for ReLife — do not reuse your Google/Gmail password.
-              </p>
             </div>
 
             <div>
@@ -324,7 +307,7 @@ export default function AuthPanel({
                 minLength={8}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Re-enter your ReLife password"
+                placeholder="Re-enter your password"
                 className="relife-subcard mt-1.5 w-full rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-[#64748B] focus:border-[#22C55E] focus:outline-none"
               />
             </div>
@@ -334,12 +317,12 @@ export default function AuthPanel({
               disabled={busy}
               className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#22C55E] px-5 py-3 text-xs font-bold text-[#04060A] transition hover:bg-[#16A34A] disabled:opacity-50"
             >
-              {busy ? 'Sending Verification Code...' : 'Register & Send Email Code'}
+              {busy ? 'Creating Account...' : 'Create Account'}
               <ArrowRight className="h-4 w-4" />
             </button>
 
             <p className="pt-1 text-center text-xs text-[#94A3B8]">
-              Already registered?{' '}
+              Already have an account?{' '}
               <button
                 type="button"
                 onClick={() => onNavigate('/login')}
@@ -354,7 +337,7 @@ export default function AuthPanel({
         {mode === 'verify_email' && (
           <form onSubmit={handleVerifyEmail} className="space-y-4">
             <div>
-              <label className="text-xs font-semibold text-[#CBD5E1]">6-Digit Verification Code</label>
+              <label className="text-xs font-semibold text-[#CBD5E1]">6-Digit Code</label>
               <input
                 type="text"
                 inputMode="numeric"
@@ -372,7 +355,7 @@ export default function AuthPanel({
               disabled={busy || code.length !== 6}
               className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#22C55E] px-5 py-3 text-xs font-bold text-[#04060A] transition hover:bg-[#16A34A] disabled:opacity-50"
             >
-              {busy ? 'Verifying...' : 'Verify Email Code'}
+              {busy ? 'Verifying...' : 'Verify Email'}
             </button>
 
             <div className="flex items-center justify-between pt-1 text-xs">
@@ -401,18 +384,18 @@ export default function AuthPanel({
 
         {mode === 'connect_discord' && (
           <div className="space-y-4">
-            <div className="relife-subcard rounded-xl p-4 text-xs leading-relaxed text-[#CBD5E1] space-y-1.5">
-              <div className="font-bold text-[#86EFAC]">✓ Gmail Verified ({email})</div>
-              <p className="text-[#94A3B8]">
-                For anti-abuse &amp; 1-user license protection, every ReLife account must connect a unique Discord account before accessing Products, Orders, Keys, or App Login.
-              </p>
+            <div className="flex items-center gap-2.5 rounded-xl border border-[#22C55E]/35 bg-[#22C55E]/10 px-4 py-3 text-xs text-[#86EFAC]">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>
+                You are verified! Connect your Discord account to continue.
+              </span>
             </div>
 
             <a
               href="/api/auth-discord"
               className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#5865F2] px-5 py-3 text-xs font-bold text-white shadow-[0_0_24px_rgba(88,101,242,0.3)] transition hover:bg-[#4752C4]"
             >
-              Connect Discord Account
+              Connect Discord
               <ArrowRight className="h-4 w-4" />
             </a>
 
@@ -432,7 +415,7 @@ export default function AuthPanel({
         {mode === 'forgot' && (
           <form onSubmit={handleForgot} className="space-y-3.5">
             <div>
-              <label className="text-xs font-semibold text-[#CBD5E1]">Registered Gmail Address</label>
+              <label className="text-xs font-semibold text-[#CBD5E1]">Gmail</label>
               <input
                 type="email"
                 required
@@ -448,17 +431,17 @@ export default function AuthPanel({
               disabled={busy}
               className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#22C55E] px-5 py-3 text-xs font-bold text-[#04060A] transition hover:bg-[#16A34A] disabled:opacity-50"
             >
-              {busy ? 'Sending Reset Link...' : 'Send Password Reset Link'}
+              {busy ? 'Sending...' : 'Send Reset Link'}
             </button>
 
             <p className="text-center text-xs text-[#94A3B8]">
-              Remembered it?{' '}
+              Remembered your password?{' '}
               <button
                 type="button"
                 onClick={() => onNavigate('/login')}
                 className="cursor-pointer font-bold text-[#22C55E] hover:underline"
               >
-                Back to Sign In
+                Sign In
               </button>
             </p>
           </form>
@@ -467,14 +450,14 @@ export default function AuthPanel({
         {mode === 'reset' && (
           <form onSubmit={handleReset} className="space-y-3.5">
             <div>
-              <label className="text-xs font-semibold text-[#CBD5E1]">New ReLife Password</label>
+              <label className="text-xs font-semibold text-[#CBD5E1]">New Password</label>
               <input
                 type="password"
                 required
                 minLength={8}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 8 characters"
+                placeholder="Minimum 8 characters"
                 className="relife-subcard mt-1.5 w-full rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-[#64748B] focus:border-[#22C55E] focus:outline-none"
               />
             </div>
@@ -497,7 +480,7 @@ export default function AuthPanel({
               disabled={busy || !resetToken}
               className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#22C55E] px-5 py-3 text-xs font-bold text-[#04060A] transition hover:bg-[#16A34A] disabled:opacity-50"
             >
-              {busy ? 'Updating Password...' : 'Save New Password'}
+              {busy ? 'Updating...' : 'Save New Password'}
             </button>
           </form>
         )}

@@ -2,16 +2,17 @@ import { makeCookie, parseCookies, signSession } from './lib/crypto.mjs';
 import {
   getAccountByDiscordId,
   getLicenseStore,
+  getOwnerDiscordIds,
   getSessionSecret,
   lookupDiscordUserAccess,
   saveAccount,
 } from './lib/store.mjs';
 import { getOrigin, isHttpsRequest, resolveVerifiedSession } from './lib/http.mjs';
 
-function redirectWithError(origin, code) {
+function redirectWithError(origin, code, path = '/login') {
   return new Response(null, {
     status: 302,
-    headers: { location: `${origin}/login?auth_error=${encodeURIComponent(code)}` },
+    headers: { location: `${origin}${path}?auth_error=${encodeURIComponent(code)}` },
   });
 }
 
@@ -83,8 +84,13 @@ export default async (req) => {
     await saveAccount(store, linkedAccount);
     await store.setJson(`discord_index/${discordId}`, { accountId: linkedAccount.id });
   } else {
-    // Direct Discord login: resolve existing linked account if any (NEVER mints a free key!)
+    // Direct Discord login: ONLY allowed if this Discord is already linked to a registered account
+    // (prevents registering via Discord-only without Gmail + Password!)
     linkedAccount = await getAccountByDiscordId(store, discordId);
+    const isOwner = getOwnerDiscordIds().has(discordId);
+    if (!linkedAccount && !isOwner) {
+      return redirectWithError(origin, 'register_first', '/register');
+    }
     if (linkedAccount) {
       linkedAccount.discordUsername = profile.username;
       linkedAccount.discordGlobalName = profile.global_name || profile.username;

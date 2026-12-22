@@ -147,9 +147,11 @@ export default function App() {
     const authErr = params.get('auth_error');
     if (authErr) {
       const niceErr =
-        authErr === 'discord_already_linked'
-          ? 'That Discord account is already linked to another ReLife account.'
-          : `Discord login error: ${authErr}`;
+        authErr === 'register_first'
+          ? 'No account is linked to that Discord yet. Please create an account with your Gmail first.'
+          : authErr === 'discord_already_linked_to_another_account' || authErr === 'discord_already_linked'
+            ? 'That Discord account is already linked to another ReLife account.'
+            : 'Discord sign-in could not be completed. Please try again.';
       setBannerErr(niceErr);
       window.history.replaceState({}, '', window.location.pathname || '/products');
     }
@@ -473,7 +475,6 @@ export default function App() {
           <AuthPanel
             mode={onboardingMode}
             initialEmail={user?.email || ''}
-            mailerConfigured={Boolean(state?.mailerConfigured)}
             oauthConfigured={Boolean(state?.oauthConfigured)}
             onNavigate={navigate}
             onAuthChanged={() => fetchSession(false)}
@@ -492,7 +493,6 @@ export default function App() {
             }
             initialEmail={user?.email || ''}
             resetToken={resetToken}
-            mailerConfigured={Boolean(state?.mailerConfigured)}
             oauthConfigured={Boolean(state?.oauthConfigured)}
             onNavigate={navigate}
             onAuthChanged={() => fetchSession(false)}
@@ -660,7 +660,7 @@ export default function App() {
                               </div>
                               <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-sky-400/30 bg-sky-500/10 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-sky-300">
                                 <Lock className="h-3 w-3" />
-                                1 HWID STRICT
+                                1 Device
                               </span>
                             </div>
 
@@ -756,19 +756,21 @@ export default function App() {
 
                               <div className="relife-subcard rounded-xl p-4">
                                 <div className="flex items-center gap-2 text-xs font-semibold text-[#CBD5E1]">
-                                  <ShieldAlert className="h-4 w-4 text-amber-400" />
-                                  Anti-HWID-Changer Guard
+                                  <ShieldAlert className="h-4 w-4 text-sky-400" />
+                                  Activity
                                 </div>
                                 <div className="mt-2 space-y-1 text-xs text-[#94A3B8]">
                                   <div>
-                                    Last check-in:{' '}
+                                    Last active:{' '}
                                     <span className="font-medium text-white">
-                                      {lic.lastSeenAt ? new Date(lic.lastSeenAt).toLocaleString() : 'Never'}
+                                      {lic.lastSeenAt ? new Date(lic.lastSeenAt).toLocaleString() : 'Not used yet'}
                                     </span>
                                   </div>
                                   <div>
-                                    Spoofs blocked:{' '}
-                                    <span className="font-mono font-bold text-white">{lic.spoofAttempts || 0}</span>
+                                    Status:{' '}
+                                    <span className="font-medium text-[#86EFAC]">
+                                      {lic.hwidBound ? 'Active on device' : 'Ready to activate'}
+                                    </span>
                                   </div>
                                 </div>
                               </div>

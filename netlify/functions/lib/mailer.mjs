@@ -17,7 +17,7 @@ export function isMailerConfigured() {
 export async function sendEmail({ to, subject, html, text }) {
   const resendKey = (process.env.RESEND_API_KEY || '').trim();
   const gmailUser = (process.env.GMAIL_SMTP_USER || '').trim();
-  const gmailPass = (process.env.GMAIL_SMTP_APP_PASSWORD || '').trim();
+  const gmailPass = (process.env.GMAIL_SMTP_APP_PASSWORD || '').replace(/\s+/g, '').trim();
   const fromAddr =
     (process.env.EMAIL_FROM || '').trim() ||
     (gmailUser ? `ReLife <${gmailUser}>` : 'ReLife <onboarding@resend.dev>');
