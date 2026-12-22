@@ -14,9 +14,9 @@ import {
   attachKeyToUser,
   getAccountByEmailHash,
   getAccountById,
+  getEffectiveOwnerDiscordIds,
   getKeysForUser,
   getLicenseStore,
-  getOwnerDiscordIds,
   saveAccount,
 } from './lib/store.mjs';
 import { json } from './lib/http.mjs';
@@ -80,6 +80,9 @@ export default async (req) => {
       return json({ ok: false, message: 'Invalid email or password.' }, 401);
     }
 
+    if (account.banned) {
+      return json({ ok: false, message: 'This account has been suspended.' }, 403);
+    }
     if (!account.emailVerified) {
       return json({ ok: false, message: 'Verify your email on the ReLife website first.' }, 403);
     }
@@ -88,7 +91,7 @@ export default async (req) => {
     }
 
     const keys = await getKeysForUser(store, { accountId: account.id, discordId: account.discordId });
-    const ownerIds = getOwnerDiscordIds();
+    const ownerIds = await getEffectiveOwnerDiscordIds(store);
     const isOwner = ownerIds.has(String(account.discordId));
     if (keys.length === 0 && !isOwner) {
       return json(
@@ -203,7 +206,7 @@ export default async (req) => {
     const fpHash = String(body?.fingerprint?.hardwareHash || challenge.hardwareHash || '').trim();
 
     // Ensure verified owner always has at least 1 key to select
-    const ownerIds = getOwnerDiscordIds();
+    const ownerIds = await getEffectiveOwnerDiscordIds(store);
     if (keys.length === 0 && ownerIds.has(String(account.discordId))) {
       let newKey = generateLicenseKey();
       while (await store.getJson(`keys/${newKey}`)) {

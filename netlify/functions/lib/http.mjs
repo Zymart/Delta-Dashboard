@@ -1,5 +1,10 @@
 import { parseCookies, verifySession } from './crypto.mjs';
-import { getAccountById, getOwnerDiscordIds, getSessionSecret } from './store.mjs';
+import {
+  getAccountById,
+  getEffectiveOwnerDiscordIds,
+  getOwnerDiscordIds,
+  getSessionSecret,
+} from './store.mjs';
 
 export function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
@@ -50,14 +55,17 @@ export async function resolveVerifiedSession(req, store) {
   if (raw.accountId) {
     account = await getAccountById(store, raw.accountId);
     if (!account) return null;
+    if (account.banned) return null;
     if (Number(raw.tokenVersion || 1) !== Number(account.tokenVersion || 1)) {
       return null;
     }
   }
 
   const discordId = String(account?.discordId || raw.discordId || '');
-  const ownerIds = getOwnerDiscordIds();
-  const isOwner = Boolean(discordId && ownerIds.has(discordId));
+  const rootOwnerIds = getOwnerDiscordIds();
+  const effectiveOwnerIds = await getEffectiveOwnerDiscordIds(store);
+  const isRootOwner = Boolean(discordId && rootOwnerIds.has(discordId));
+  const isOwner = Boolean(discordId && effectiveOwnerIds.has(discordId));
   const emailVerified = account ? Boolean(account.emailVerified) : true;
   const discordConnected = Boolean(discordId);
 
@@ -72,6 +80,7 @@ export async function resolveVerifiedSession(req, store) {
     globalName: account?.discordGlobalName || raw.globalName || account?.discordUsername || raw.username || '',
     avatar: account?.discordAvatar || raw.avatar || '',
     isOwner,
+    isRootOwner,
     account,
   };
 }

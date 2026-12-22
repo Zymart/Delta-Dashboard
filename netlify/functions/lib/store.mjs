@@ -43,6 +43,22 @@ export function getOwnerDiscordIds() {
   );
 }
 
+export async function getEffectiveOwnerDiscordIds(store) {
+  const ids = getOwnerDiscordIds();
+  try {
+    const cfg = (await store.getJson('meta/global_config')) || {};
+    if (Array.isArray(cfg.extraOwnerDiscordIds)) {
+      for (const id of cfg.extraOwnerDiscordIds) {
+        const clean = String(id || '').trim();
+        if (clean) ids.add(clean);
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return ids;
+}
+
 export function getSessionSecret() {
   return (
     process.env.SESSION_SECRET ||
@@ -148,6 +164,27 @@ export async function getAccountById(store, accountId) {
 export async function saveAccount(store, account) {
   await store.setJson(`accounts/${account.id}`, account);
   return account;
+}
+
+export async function appendAccountToIndex(store, accountId) {
+  if (!accountId) return;
+  const idx = (await store.getJson('meta/account_index')) || { ids: [] };
+  const ids = Array.isArray(idx.ids) ? idx.ids : [];
+  if (!ids.includes(accountId)) {
+    ids.unshift(accountId);
+    await store.setJson('meta/account_index', { ids: ids.slice(0, 2000) });
+  }
+}
+
+export async function getAllAccounts(store) {
+  const idx = (await store.getJson('meta/account_index')) || { ids: [] };
+  const ids = Array.isArray(idx.ids) ? idx.ids : [];
+  const out = [];
+  for (const id of ids) {
+    const acc = await getAccountById(store, id);
+    if (acc) out.push(acc);
+  }
+  return out;
 }
 
 export async function getAccountByEmailHash(store, emailHash) {
@@ -268,6 +305,22 @@ export async function getGlobalConfig(store) {
     forceUpdate: Boolean(stored.forceUpdate),
     updateNotes: stored.updateNotes || '',
     updateEpoch: Number(stored.updateEpoch || 0),
+    // Owner-only site & app governance controls
+    maintenanceMode: Boolean(stored.maintenanceMode),
+    maintenanceMessage:
+      stored.maintenanceMessage || 'ReLife is undergoing scheduled maintenance. Please check back shortly.',
+    storeOpen: stored.storeOpen !== false,
+    registrationsOpen: stored.registrationsOpen !== false,
+    supportDiscordUrl: stored.supportDiscordUrl || '',
+    extraOwnerDiscordIds: Array.isArray(stored.extraOwnerDiscordIds) ? stored.extraOwnerDiscordIds : [],
+    appKillSwitch: Boolean(stored.appKillSwitch),
+    appKillMessage:
+      stored.appKillMessage || 'ReLife app access is temporarily paused by the owner.',
+    appBroadcastBanner: stored.appBroadcastBanner || '',
+    appGlobalMaxClones: Math.max(1, Math.min(9, Number(stored.appGlobalMaxClones || 9))),
+    appAllowCustomScripts: stored.appAllowCustomScripts !== false,
+    appRejoinIntervalSec: Math.max(5, Math.min(120, Number(stored.appRejoinIntervalSec || 15))),
+    appFreezeTimeoutSec: Math.max(15, Math.min(300, Number(stored.appFreezeTimeoutSec || 45))),
     updatedAt: stored.updatedAt || null,
   };
 }

@@ -1,4 +1,5 @@
 import { verifyClientKeystoreSignature, signServerResponse } from './crypto.mjs';
+import { getAccountById, getEffectiveOwnerDiscordIds } from './store.mjs';
 
 const BLOCKED_TAMPER_FLAGS = new Set([
   'hwid_changer_app',
@@ -6,6 +7,61 @@ const BLOCKED_TAMPER_FLAGS = new Set([
   'xposed_spoof',
   'keystore_spoof',
 ]);
+
+/**
+ * Owner-only helper to extend, reduce, set, pause/reset, expire, or set lifetime on any key.
+ */
+export function applyKeyTimeChange(rec, { mode = 'extend', days = 0, nowMs = Date.now() } = {}) {
+  const numDays = Math.max(-3650, Math.min(3650, Math.trunc(Number(days || 0))));
+  if (mode === 'lifetime') {
+    rec.durationDays = 0;
+    rec.expiresAt = null;
+    return rec;
+  }
+  if (mode === 'expireNow') {
+    rec.firstActivatedAt = rec.firstActivatedAt || new Date(nowMs).toISOString();
+    rec.expiresAt = new Date(nowMs - 1000).toISOString();
+    return rec;
+  }
+  if (mode === 'resetTimer') {
+    // Pause timer again so it restarts on next activation
+    rec.firstActivatedAt = null;
+    rec.expiresAt = null;
+    if (numDays > 0) rec.durationDays = numDays;
+    return rec;
+  }
+  if (mode === 'setDays') {
+    const clean = Math.max(0, numDays);
+    rec.durationDays = clean;
+    if (clean === 0) {
+      rec.expiresAt = null;
+    } else if (rec.firstActivatedAt) {
+      rec.expiresAt = new Date(nowMs + clean * 86400_000).toISOString();
+    } else {
+      rec.expiresAt = null;
+    }
+    return rec;
+  }
+  // mode === 'extend' (adds/subtracts days cleanly on both active & paused keys!)
+  if (rec.firstActivatedAt) {
+    if (!rec.expiresAt) {
+      // Currently lifetime: if positive, keep lifetime; if negative, ignore
+      return rec;
+    }
+    const baseMs = Math.max(nowMs, new Date(rec.expiresAt).getTime());
+    rec.expiresAt = new Date(baseMs + numDays * 86400_000).toISOString();
+    rec.durationDays = Math.max(1, Number(rec.durationDays || 0) + numDays);
+  } else {
+    const cur = Number(rec.durationDays || 0);
+    if (cur === 0 && numDays > 0) {
+      // Lifetime key -> stay lifetime
+      return rec;
+    }
+    rec.durationDays = Math.max(1, cur + numDays);
+    rec.expiresAt = null;
+  }
+  return rec;
+}
 
 export async function verifyLicenseActivation({
   store,
@@ -68,6 +124,33 @@ export async function verifyLicenseActivation({
       403,
       'KEY_NOT_REDEEMED',
       'Redeem this key on your ReLife Dashboard (My Keys tab) before activating in the app.'
+    );
+  }
+
+  // Enforce banned account & owner-only Maintenance / Kill Switch governance!
+  if (record.ownerAccountId) {
+    const acc = await getAccountById(store, record.ownerAccountId);
+    if (acc?.banned) {
+      return fail(403, 'ACCOUNT_BANNED', 'Your ReLife account has been suspended by the owner.');
+    }
+  }
+  const ownerIds = await getEffectiveOwnerDiscordIds(store);
+  const isOwner = Boolean(
+    record.tier === 'owner' ||
+      (record.ownerDiscordId && ownerIds.has(String(record.ownerDiscordId)))
+  );
+  if (!isOwner && globalConfig?.appKillSwitch) {
+    return fail(
+      403,
+      'APP_PAUSED',
+      globalConfig.appKillMessage || 'ReLife app access is temporarily paused by the owner.'
+    );
+  }
+  if (!isOwner && globalConfig?.maintenanceMode) {
+    return fail(
+      503,
+      'MAINTENANCE_MODE',
+      globalConfig.maintenanceMessage || 'ReLife is undergoing maintenance. Please try again shortly.'
     );
   }
 
@@ -206,13 +289,19 @@ export async function verifyLicenseActivation({
   }
   await store.setJson(`keys/${key}`, record);
 
+  const globalCap = Math.max(1, Math.min(9, Number(globalConfig?.appGlobalMaxClones || 9)));
+  const effectiveMaxClones = isOwner
+    ? Math.max(1, Math.min(9, Number(record.maxClones || 9)))
+    : Math.max(1, Math.min(globalCap, Number(record.maxClones || 4)));
+
   const responsePayload = {
     valid: true,
     code: 'OK',
     message: binding ? 'Device verified (1-HWID lock active).' : 'Device bound strictly to this 1 HWID.',
     key: record.key,
-    tier: record.tier || 'starter',
-    maxClones: Number(record.maxClones || 4),
+    tier: isOwner ? 'owner' : (record.tier || 'starter'),
+    isOwner,
+    maxClones: effectiveMaxClones,
     strictOneHwid: true,
     boundDeviceLabel: record.hwidBinding.deviceLabel,
     boundAt: record.hwidBinding.boundAt,
@@ -222,6 +311,17 @@ export async function verifyLicenseActivation({
     webhookUrl: record.webhookUrl || '',
     pendingDeltaKey: record.pendingDeltaKey || '',
     deltaDriveUrl: deltaDriveUrl || globalConfig?.deltaDriveUrl || '',
+    ownerAppConfig: globalConfig
+      ? {
+          broadcastBanner: globalConfig.appBroadcastBanner || '',
+          allowCustomScripts: isOwner ? true : globalConfig.appAllowCustomScripts !== false,
+          rejoinIntervalSec: Number(globalConfig.appRejoinIntervalSec || 15),
+          freezeTimeoutSec: Number(globalConfig.appFreezeTimeoutSec || 45),
+          maintenanceMode: Boolean(globalConfig.maintenanceMode),
+          appKillSwitch: Boolean(globalConfig.appKillSwitch),
+          supportDiscordUrl: globalConfig.supportDiscordUrl || '',
+        }
+      : null,
     appUpdate: globalConfig
       ? {
           latestAppVersion: globalConfig.latestAppVersion || '',

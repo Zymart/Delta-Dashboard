@@ -4,6 +4,7 @@ import {
   appendOrderToIndex,
   appendOrderToUser,
   getAllOrders,
+  getGlobalConfig,
   getLicenseStore,
   getOrdersForUser,
   getProducts,
@@ -113,6 +114,10 @@ export default async (req) => {
     const nowIso = new Date().toISOString();
 
     if (action === 'createOrder') {
+      const cfg = await getGlobalConfig(store);
+      if (!session.isOwner && cfg.storeOpen === false) {
+        return json({ error: 'The store is temporarily closed for new orders. Please check back soon.' }, 403);
+      }
       if (!session.discordId) {
         return json({ error: 'Connect your Discord account before placing an order.' }, 403);
       }

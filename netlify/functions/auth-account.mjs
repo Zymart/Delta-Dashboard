@@ -11,8 +11,10 @@ import {
   verifyPassword,
 } from './lib/crypto.mjs';
 import {
+  appendAccountToIndex,
   getAccountByEmailHash,
   getAccountById,
+  getGlobalConfig,
   getLicenseStore,
   getSessionSecret,
   saveAccount,
@@ -65,6 +67,10 @@ export default async (req) => {
   const nowIso = new Date(now).toISOString();
 
   if (action === 'register') {
+    const cfg = await getGlobalConfig(store);
+    if (cfg.registrationsOpen === false) {
+      return json({ error: 'New account registrations are currently closed.' }, 403);
+    }
     const email = normalizeEmail(body.email);
     const password = String(body.password || '');
     const confirmPassword = String(body.confirmPassword || '');
@@ -128,6 +134,7 @@ export default async (req) => {
     }
 
     await saveAccount(store, account);
+    await appendAccountToIndex(store, accountId);
     await store.setJson(`email_index/${eHash}`, { accountId });
 
     return json(
@@ -222,6 +229,9 @@ export default async (req) => {
     const account = await getAccountByEmailHash(store, emailKeyHash(email));
     if (!account) {
       return json({ error: 'Invalid email or password.' }, 401);
+    }
+    if (account.banned) {
+      return json({ error: 'This account has been suspended.' }, 403);
     }
     if (Number(account.lockedUntil || 0) > now) {
       const mins = Math.ceil((Number(account.lockedUntil) - now) / 60000);

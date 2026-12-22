@@ -1,8 +1,8 @@
 import { makeCookie, parseCookies, signSession } from './lib/crypto.mjs';
 import {
   getAccountByDiscordId,
+  getEffectiveOwnerDiscordIds,
   getLicenseStore,
-  getOwnerDiscordIds,
   getSessionSecret,
   lookupDiscordUserAccess,
   saveAccount,
@@ -87,7 +87,7 @@ export default async (req) => {
     // Direct Discord login: ONLY allowed if this Discord is already linked to a registered account
     // (prevents registering via Discord-only without Gmail + Password!)
     linkedAccount = await getAccountByDiscordId(store, discordId);
-    const isOwner = getOwnerDiscordIds().has(discordId);
+    const isOwner = (await getEffectiveOwnerDiscordIds(store)).has(discordId);
     if (!linkedAccount && !isOwner) {
       return redirectWithError(origin, 'register_first', '/register');
     }

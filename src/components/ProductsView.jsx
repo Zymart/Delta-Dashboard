@@ -23,6 +23,7 @@ export default function ProductsView({
   stockFeed = [],
   loading,
   authenticated,
+  storeOpen = true,
   onRequireAuth,
   onOrderPlaced,
 }) {
@@ -148,6 +149,12 @@ export default function ProductsView({
         )}
       </div>
 
+      {!storeOpen && (
+        <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-xs font-semibold text-amber-200">
+          The store is currently paused for new orders. Please check back shortly!
+        </div>
+      )}
+
       {/* Live New Stock / Restock Feed Banner */}
       {recentStock.length > 0 && (
         <div className="relife-card rounded-2xl border border-[#22C55E]/30 bg-[#22C55E]/[0.05] px-4 py-3">
@@ -252,12 +259,18 @@ export default function ProductsView({
 
                   <button
                     type="button"
-                    disabled={outOfStock}
+                    disabled={outOfStock || !storeOpen}
                     onClick={() => openOrderModal(p)}
                     className="mt-4 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#22C55E] px-4 py-2.5 text-xs font-bold text-[#04060A] transition hover:bg-[#16A34A] disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-[#64748B]"
                   >
                     <ShoppingBag className="h-4 w-4" />
-                    {outOfStock ? 'Out of Stock' : authenticated ? 'Order Now' : 'Login & Order'}
+                    {outOfStock
+                      ? 'Out of Stock'
+                      : !storeOpen
+                        ? 'Store Paused'
+                        : authenticated
+                          ? 'Order Now'
+                          : 'Login & Order'}
                   </button>
                 </div>
               </div>

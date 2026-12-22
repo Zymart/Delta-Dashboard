@@ -452,6 +452,47 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
+        {config.maintenanceMode && isOwner && (
+          <div className="rounded-xl border border-amber-400/50 bg-amber-500/15 px-4 py-2.5 text-xs font-semibold text-amber-200">
+            Maintenance Mode is currently ON — regular users see the maintenance screen while you have full owner access.
+          </div>
+        )}
+
+        {config.maintenanceMode && !isOwner && tab !== 'auth_login' && tab !== 'auth_reset' ? (
+          <div className="mx-auto max-w-md py-12">
+            <div className="relife-card rounded-2xl p-8 text-center space-y-4">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-400/40 bg-amber-500/15 text-amber-300">
+                <ShieldAlert className="h-6 w-6" />
+              </div>
+              <h2 className="text-xl font-bold text-white">Scheduled Maintenance</h2>
+              <p className="text-xs leading-relaxed text-[#94A3B8]">
+                {config.maintenanceMessage || 'ReLife is undergoing maintenance. Please check back shortly.'}
+              </p>
+              <div className="flex flex-wrap justify-center gap-2 pt-2">
+                {config.supportDiscordUrl && (
+                  <a
+                    href={config.supportDiscordUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#5865F2] px-4 py-2 text-xs font-bold text-white hover:bg-[#4752C4]"
+                  >
+                    Join Discord Support
+                  </a>
+                )}
+                {!authenticated && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/login')}
+                    className="cursor-pointer rounded-xl border border-white/15 px-4 py-2 text-xs font-semibold text-[#94A3B8] hover:text-white"
+                  >
+                    Sign In
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : (
+        <>
         {config.announcement && !needsOnboardingGate && (
           <div className="rounded-xl border border-sky-400/30 bg-sky-500/10 px-4 py-3 text-sm text-sky-200">
             {config.announcement}
@@ -506,6 +547,7 @@ export default function App() {
                 stockFeed={stockFeed}
                 loading={productsLoading}
                 authenticated={onboardingComplete}
+                storeOpen={isOwner || config.storeOpen !== false}
                 onRequireAuth={() => navigate('/login')}
                 onOrderPlaced={() => {
                   setBannerMsg('Order submitted! It is now in queue — track updates and delivery here.');
@@ -857,6 +899,8 @@ export default function App() {
                 <AuthRequiredCard onLogin={() => navigate('/login')} title="Log in to view My Keys" />
               ))}
           </>
+        )}
+        </>
         )}
       </main>
     </div>
