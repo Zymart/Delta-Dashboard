@@ -19,6 +19,41 @@ export function createMemoryStore() {
 }
 
 export function getLicenseStore() {
+  const redisUrl = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '').replace(/\/+$/, '');
+  const redisToken = (process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '').trim();
+  if (redisUrl && redisToken) {
+    const prefix = (process.env.KV_KEY_PREFIX || 'relife:').trim();
+    const run = async (cmd) => {
+      const res = await fetch(redisUrl, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${redisToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(cmd),
+      });
+      if (!res.ok) {
+        throw new Error(`Upstash Redis failed (${res.status}): ${await res.text().catch(() => '')}`);
+      }
+      const data = await res.json();
+      if (data?.error) throw new Error(`Upstash Redis error: ${data.error}`);
+      return data?.result;
+    };
+    return {
+      async getJson(key) {
+        const raw = await run(['GET', `${prefix}${key}`]);
+        if (raw === null || raw === undefined) return null;
+        return typeof raw === 'string' ? JSON.parse(raw) : raw;
+      },
+      async setJson(key, value) {
+        await run(['SET', `${prefix}${key}`, JSON.stringify(value)]);
+      },
+      async deleteKey(key) {
+        await run(['DEL', `${prefix}${key}`]);
+      },
+    };
+  }
+
   const sbUrl = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
   const sbKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   if (sbUrl && sbKey) {
