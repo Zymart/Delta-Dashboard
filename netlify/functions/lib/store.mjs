@@ -19,6 +19,51 @@ export function createMemoryStore() {
 }
 
 export function getLicenseStore() {
+  const sbUrl = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+  const sbKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (sbUrl && sbKey) {
+    const table = (process.env.SUPABASE_KV_TABLE || 'relife_kv').trim();
+    const base = `${sbUrl}/rest/v1/${encodeURIComponent(table)}`;
+    const headers = (extra = {}) => ({
+      apikey: sbKey,
+      authorization: `Bearer ${sbKey}`,
+      'content-type': 'application/json',
+      ...extra,
+    });
+    return {
+      async getJson(key) {
+        const res = await fetch(`${base}?key=eq.${encodeURIComponent(key)}&select=value`, {
+          method: 'GET',
+          headers: headers({ 'cache-control': 'no-store' }),
+        });
+        if (!res.ok) {
+          throw new Error(`Supabase GET failed (${res.status}): ${await res.text().catch(() => '')}`);
+        }
+        const rows = await res.json();
+        return Array.isArray(rows) && rows.length > 0 ? rows[0].value ?? null : null;
+      },
+      async setJson(key, value) {
+        const res = await fetch(base, {
+          method: 'POST',
+          headers: headers({ prefer: 'resolution=merge-duplicates,return=minimal' }),
+          body: JSON.stringify([{ key, value, updated_at: new Date().toISOString() }]),
+        });
+        if (!res.ok) {
+          throw new Error(`Supabase SET failed (${res.status}): ${await res.text().catch(() => '')}`);
+        }
+      },
+      async deleteKey(key) {
+        const res = await fetch(`${base}?key=eq.${encodeURIComponent(key)}`, {
+          method: 'DELETE',
+          headers: headers(),
+        });
+        if (!res.ok) {
+          throw new Error(`Supabase DELETE failed (${res.status}): ${await res.text().catch(() => '')}`);
+        }
+      },
+    };
+  }
+
   const blobs = getStore({ name: STORE_NAME, consistency: 'strong' });
   return {
     async getJson(key) {
