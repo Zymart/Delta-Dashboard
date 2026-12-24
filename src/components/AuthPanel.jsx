@@ -159,19 +159,19 @@ export default function AuthPanel({
   }
 
   return (
-    <div className="mx-auto max-w-md py-6">
-      <div className="relife-card rounded-2xl p-6 sm:p-7 space-y-5">
-        <div className="text-center space-y-1.5">
-          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-[#22C55E]/35 bg-[#22C55E]/10 text-[#22C55E]">
+    <div className="mx-auto max-w-md py-6 anim-enter">
+      <div className="hero-surface rounded-[28px] p-6 sm:p-8 space-y-5">
+        <div className="text-center space-y-2">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#8B5CF6] to-[#38BDF8] text-[#06070D] shadow-[0_10px_26px_rgba(139,92,246,0.32)]">
             {mode === 'connect_discord' ? (
-              <ShieldCheck className="h-5 w-5" />
+              <ShieldCheck className="h-6 w-6" />
             ) : mode === 'forgot' || mode === 'reset' ? (
-              <KeyRound className="h-5 w-5" />
+              <KeyRound className="h-6 w-6" />
             ) : (
-              <Lock className="h-5 w-5" />
+              <Lock className="h-6 w-6" />
             )}
           </div>
-          <h2 className="text-xl font-bold text-white">
+          <h2 className="font-display text-2xl font-bold text-white">
             {mode === 'login' && 'Sign in to ReLife'}
             {mode === 'register' && 'Create Account'}
             {mode === 'verify_email' && 'Verify Your Email'}
@@ -246,7 +246,7 @@ export default function AuthPanel({
             <button
               type="submit"
               disabled={busy}
-              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#22C55E] px-5 py-3 text-xs font-bold text-[#04060A] transition hover:bg-[#16A34A] disabled:opacity-50"
+              className="cta-primary flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-5 py-3 text-xs disabled:opacity-50"
             >
               {busy ? 'Signing in...' : 'Sign In'}
               <ArrowRight className="h-4 w-4" />
@@ -324,7 +324,7 @@ export default function AuthPanel({
             <button
               type="submit"
               disabled={busy}
-              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#22C55E] px-5 py-3 text-xs font-bold text-[#04060A] transition hover:bg-[#16A34A] disabled:opacity-50"
+              className="cta-primary flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-5 py-3 text-xs disabled:opacity-50"
             >
               {busy ? 'Creating Account...' : 'Create Account'}
               <ArrowRight className="h-4 w-4" />

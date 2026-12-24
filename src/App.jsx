@@ -320,7 +320,7 @@ export default function App() {
 
           <div className="flex flex-wrap items-center gap-2">
             {!needsOnboardingGate && (
-              <div className="flex flex-wrap rounded-xl border border-white/10 bg-black/70 p-0.5">
+              <div className="flex flex-wrap gap-0.5 rounded-2xl border border-white/10 bg-[#0D101B] p-1">
                 <NavTab active={tab === 'products'} onClick={() => navigate('/products')}>
                   <ShoppingBag className="h-3.5 w-3.5" />
                   Products
@@ -412,7 +412,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => navigate('/login')}
-                  className="btn-shimmer inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-[#8B5CF6] to-[#22D3EE] px-4 py-1.5 text-xs font-bold text-[#05060B] shadow-[0_6px_20px_rgba(139,92,246,0.28)] transition hover:scale-[1.03]"
+                  className="cta-primary inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2 text-xs"
                 >
                   <LogIn className="h-3.5 w-3.5" />
                   Login / Register
@@ -627,7 +627,32 @@ export default function App() {
 
             {tab === 'keys' &&
               (onboardingComplete ? (
-                <div className="grid gap-5 lg:grid-cols-3">
+                <div className="space-y-5 anim-enter">
+                  {/* Bento KPI Summary Strip */}
+                  <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+                    <div className="relife-card rounded-2xl p-4">
+                      <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#A78BFA]">My Keys</div>
+                      <div className="mt-1 font-display text-2xl font-bold text-white tabular-nums">{keys.length}</div>
+                    </div>
+                    <div className="relife-card rounded-2xl p-4">
+                      <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#38BDF8]">Max Clones</div>
+                      <div className="mt-1 font-display text-2xl font-bold text-white">9 / device</div>
+                    </div>
+                    <div className="relife-card rounded-2xl p-4">
+                      <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#4ADE80]">Webhook Sync</div>
+                      <div className="mt-1 font-display text-lg font-bold text-white">
+                        {webhookInput.trim() ? 'Connected' : 'Not set'}
+                      </div>
+                    </div>
+                    <div className="relife-card rounded-2xl p-4">
+                      <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#94A3B8]">Latest App</div>
+                      <div className="mt-1 font-mono text-lg font-bold text-[#38BDF8]">
+                        {appVersion ? `v${appVersion}` : 'Latest'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-5 lg:grid-cols-3">
                   <div className="space-y-5 lg:col-span-2">
                     {/* Redeem Key Card */}
                     <form onSubmit={redeemKey} className="relife-card rounded-2xl border border-[#22C55E]/35 p-5 sm:p-6">
@@ -895,6 +920,7 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+                </div>
               ) : (
                 <AuthRequiredCard onLogin={() => navigate('/login')} title="Log in to view My Keys" />
               ))}
@@ -903,6 +929,34 @@ export default function App() {
         </>
         )}
       </main>
+
+      <footer className="mt-12 border-t border-white/8 bg-[#090B12]">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 text-xs text-[#94A3B8] sm:flex-row sm:px-6">
+          <div className="flex items-center gap-3">
+            <img src="/relife-logo.png" alt="ReLife" className="h-8 w-8 rounded-xl border border-white/12 object-cover" />
+            <div>
+              <div className="font-display text-sm font-bold text-white">ReLife</div>
+              <div className="text-[11px] text-[#64748B]">Cloud Multi-Instance &amp; Auto-Rejoiner Platform</div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-5 font-medium">
+            <button type="button" onClick={() => navigate('/products')} className="cursor-pointer transition hover:text-white">
+              Store
+            </button>
+            <button type="button" onClick={() => navigate('/keys')} className="cursor-pointer transition hover:text-white">
+              My Keys
+            </button>
+            <button type="button" onClick={() => navigate('/orders')} className="cursor-pointer transition hover:text-white">
+              Orders
+            </button>
+            {config.clonerApkUrl && (
+              <a href={config.clonerApkUrl} className="cursor-pointer text-[#38BDF8] transition hover:text-white">
+                Download APK
+              </a>
+            )}
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }
@@ -933,8 +987,10 @@ function NavTab({ active, onClick, children }) {
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-        active ? 'bg-[#22C55E] text-[#04060A]' : 'text-[#94A3B8] hover:text-white'
+      className={`flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+        active
+          ? 'bg-gradient-to-r from-[#8B5CF6] to-[#38BDF8] font-bold text-[#06070D] shadow-[0_4px_14px_rgba(139,92,246,0.28)]'
+          : 'text-[#94A3B8] hover:bg-white/[0.05] hover:text-white'
       }`}
     >
       {children}

@@ -24,18 +24,23 @@ export default function OrdersPanel({ orders, loading, onRefresh, onGoRedeem }) 
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <ReceiptText className="h-5 w-5 text-[#22C55E]" />
-          <h2 className="text-lg font-bold text-white">My Orders ({orders.length})</h2>
+    <div className="space-y-5 anim-enter">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#8B5CF6]/35 bg-[#8B5CF6]/15 text-[#A78BFA]">
+            <ReceiptText className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="font-display text-xl font-bold text-white">My Orders ({orders.length})</h2>
+            <p className="text-xs text-[#94A3B8]">Track payment reviews, approved keys, and download links.</p>
+          </div>
         </div>
         <button
           type="button"
           onClick={onRefresh}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-black/50 px-3.5 py-2 text-xs font-semibold text-[#94A3B8] transition hover:border-[#22C55E] hover:text-white"
+          className="cta-secondary inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-[#22C55E]' : ''}`} />
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-[#38BDF8]' : ''}`} />
           Refresh
         </button>
       </div>

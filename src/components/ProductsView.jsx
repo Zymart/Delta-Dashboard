@@ -14,6 +14,10 @@ import {
   Minus,
   Plus,
   Sparkles,
+  Grid,
+  Leaf,
+  Zap,
+  RefreshCw,
 } from 'lucide-react';
 import { compressImageFile, currencySymbol } from '../lib/imageUtils.js';
 import { formatDurationLabel } from '../lib/timeUtils.js';
@@ -36,6 +40,7 @@ export default function ProductsView({
   const [submitting, setSubmitting] = useState(false);
   const [err, setErr] = useState('');
   const [copiedId, setCopiedId] = useState('');
+  const [previewEco, setPreviewEco] = useState(true);
 
   function openOrderModal(product) {
     if (!authenticated) {
@@ -124,112 +129,159 @@ export default function ProductsView({
   const recentStock = Array.isArray(stockFeed) ? stockFeed.slice(0, 4) : [];
 
   return (
-    <div className="space-y-8">
-      {/* Editorial Dark Bento Hero */}
-      <section className="relife-card relative overflow-hidden rounded-[28px] p-6 sm:p-10">
-        <div className="anim-aurora pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-[#8B5CF6]/25 blur-[90px]" />
-        <div className="anim-aurora pointer-events-none absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-[#22D3EE]/20 blur-[90px]" />
+    <div className="space-y-8 anim-enter">
+      {/* Asymmetric Editorial Dark Bento Hero (NO flickering blur blobs, balanced heading!) */}
+      <section className="hero-surface rounded-[28px] p-6 sm:p-10 lg:p-12">
+        <div className="grid items-center gap-10 lg:grid-cols-12">
+          {/* Left Copy + Actions + Stats */}
+          <div className="space-y-6 lg:col-span-6">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#8B5CF6]/40 bg-[#8B5CF6]/15 px-3.5 py-1.5 text-[11px] font-bold tracking-wide text-[#DDD6FE]">
+              <span className="h-2 w-2 rounded-full bg-[#22C55E]" />
+              ReLife v1.0.134 &bull; Live Dashboard &amp; Eco Mode
+            </div>
 
-        <div className="relative z-10 grid items-center gap-8 lg:grid-cols-12">
-          {/* Left Hero Copy + Stats */}
-          <div className="space-y-5 lg:col-span-7 anim-fade-up">
-            <span className="inline-flex items-center gap-2 rounded-full border border-[#8B5CF6]/40 bg-[#8B5CF6]/12 px-3.5 py-1 text-[11px] font-semibold tracking-wide text-[#DDD6FE]">
-              <span className="h-2 w-2 rounded-full bg-[#22C55E] animate-pulse" />
-              ReLife v1.0.134 &bull; Eco Ultra-AFK Live
-            </span>
-
-            <h1 className="font-display text-3xl font-bold leading-[1.06] tracking-tight text-white sm:text-5xl">
-              Run 9 Roblox Clones.{' '}
-              <span className="iridescent-text">Zero Lag.</span>
+            <h1 className="font-display max-w-[14ch] text-balance text-4xl font-bold leading-[1.06] text-white sm:text-5xl lg:text-[54px]">
+              Run 9 Clones.{' '}
+              <span className="iridescent-text">Stay Online.</span>
             </h1>
 
-            <p className="max-w-xl text-sm leading-relaxed text-[#94A3B8] sm:text-base">
-              Built-in Live Dashboard, automatic Delta key sync, and new{' '}
-              <strong className="text-white">Eco 320&times;180 Ultra-AFK Mode</strong> so even
-              budget cloud phones stay smooth 24/7.
+            <p className="max-w-lg text-sm leading-relaxed text-[#94A3B8] sm:text-[15.5px]">
+              All-in-one Android Roblox cloner, Live Dashboard, automatic Delta key sync, and{' '}
+              <strong className="font-semibold text-white">Eco 320&times;180 Ultra-AFK</strong>{' '}
+              built for 24/7 cloud phone farming.
             </p>
 
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-3">
               <a
                 href="#catalog"
-                className="btn-shimmer inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-[#8B5CF6] to-[#22D3EE] px-5 py-3 text-xs font-bold text-[#05060B] shadow-[0_10px_30px_rgba(139,92,246,0.32)] transition hover:scale-[1.02]"
+                className="cta-primary inline-flex cursor-pointer items-center gap-2 rounded-xl px-6 py-3 text-xs sm:text-sm"
               >
                 <ShoppingBag className="h-4 w-4" />
                 Browse Packages
                 <ArrowRight className="h-4 w-4" />
               </a>
-              {!authenticated && (
+              {!authenticated ? (
                 <button
                   type="button"
                   onClick={onRequireAuth}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-5 py-3 text-xs font-semibold text-white transition hover:border-[#22D3EE]/60 hover:bg-white/[0.08]"
+                  className="cta-secondary inline-flex cursor-pointer items-center gap-2 rounded-xl px-5 py-3 text-xs sm:text-sm"
                 >
                   Login / Register
                 </button>
+              ) : (
+                <a
+                  href="#features"
+                  className="cta-secondary inline-flex cursor-pointer items-center gap-2 rounded-xl px-5 py-3 text-xs sm:text-sm"
+                >
+                  Explore Features
+                </a>
               )}
             </div>
 
-            <div className="grid max-w-md grid-cols-3 gap-4 border-t border-white/10 pt-5">
-              <div>
-                <div className="font-display text-2xl font-bold text-white">9+</div>
-                <div className="text-[11px] text-[#94A3B8]">Live Clones</div>
+            <div className="grid max-w-md grid-cols-3 border-t border-white/10 pt-6">
+              <div className="pr-4">
+                <div className="font-display text-2xl font-bold text-white sm:text-3xl">9</div>
+                <div className="mt-0.5 text-[11px] font-medium text-[#94A3B8]">Max Instances</div>
+              </div>
+              <div className="border-l border-white/10 px-4">
+                <div className="font-display text-2xl font-bold text-[#38BDF8] sm:text-3xl">16&times;</div>
+                <div className="mt-0.5 text-[11px] font-medium text-[#94A3B8]">Lighter Eco AFK</div>
               </div>
               <div className="border-l border-white/10 pl-4">
-                <div className="font-display text-2xl font-bold text-[#22D3EE]">320p</div>
-                <div className="text-[11px] text-[#94A3B8]">Eco AFK Mode</div>
-              </div>
-              <div className="border-l border-white/10 pl-4">
-                <div className="font-display text-2xl font-bold text-[#4ADE80]">24/7</div>
-                <div className="text-[11px] text-[#94A3B8]">Auto-Rejoin</div>
+                <div className="font-display text-2xl font-bold text-[#4ADE80] sm:text-3xl">24/7</div>
+                <div className="mt-0.5 text-[11px] font-medium text-[#94A3B8]">Auto-Rejoiner</div>
               </div>
             </div>
           </div>
 
-          {/* Right Floating Iridescent Bento Showcase */}
-          <div className="lg:col-span-5 anim-fade-up delay-2">
-            <div className="anim-float grid gap-3">
-              <div className="rounded-2xl border border-[#8B5CF6]/35 bg-gradient-to-br from-[#8B5CF6]/20 via-[#131726]/90 to-[#0B0D16]/95 p-5 shadow-[0_24px_60px_rgba(0,0,0,0.55)]">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="h-2.5 w-2.5 rounded-full bg-[#22C55E] animate-pulse" />
-                    <span className="font-display text-sm font-bold text-white">Live Dashboard</span>
-                  </div>
-                  <span className="rounded-full border border-[#22C55E]/40 bg-[#22C55E]/15 px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#86EFAC]">
-                    ECO ON
-                  </span>
-                </div>
-                <div className="mt-4 grid grid-cols-2 gap-2.5">
-                  {['#1 Roblox', '#2 Roblox', '#3 Roblox', '#4 Roblox'].map((slot) => (
-                    <div
-                      key={slot}
-                      className="rounded-xl border border-white/10 bg-[#06070B]/75 px-3 py-2.5"
-                    >
-                      <div className="flex items-center justify-between text-[11px] font-semibold text-white">
-                        <span>{slot}</span>
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" />
+          {/* Right Interactive Bento Preview (users can toggle Eco ON / Full HD live!) */}
+          <div className="lg:col-span-6">
+            <div className="grid gap-3.5">
+              <div className="rounded-2xl border border-white/12 bg-[#090B12] p-5 shadow-[0_20px_50px_rgba(0,0,0,0.48)]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/8 pb-3.5">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#8B5CF6] to-[#38BDF8] text-[#06070D]">
+                      <Grid className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <div className="font-display text-sm font-bold text-white">Live Dashboard</div>
+                      <div className="text-[10.5px] text-[#94A3B8]">
+                        {previewEco ? 'Idle clones shrunk to 320×180' : 'Full HD live streaming active'}
                       </div>
-                      <div className="mt-1 font-mono text-[9.5px] text-[#22D3EE]">
-                        320&times;180 &bull; AFK
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewEco((v) => !v)}
+                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[10.5px] font-bold transition ${
+                      previewEco
+                        ? 'border-[#22C55E]/50 bg-[#22C55E]/15 text-[#86EFAC]'
+                        : 'border-[#38BDF8]/50 bg-[#38BDF8]/15 text-[#7DD3FC]'
+                    }`}
+                  >
+                    <Leaf className="h-3 w-3" />
+                    {previewEco ? 'ECO ON' : 'FULL HD'}
+                  </button>
+                </div>
+
+                <div className="mt-4 grid grid-cols-2 gap-2.5">
+                  {[
+                    { slot: '#1', name: 'Roblox 1', ram: '390 MB', game: 'Anime Adventures' },
+                    { slot: '#2', name: 'Roblox 2', ram: '410 MB', game: 'Anime Adventures' },
+                    { slot: '#3', name: 'Roblox 3', ram: '385 MB', game: 'Blox Fruits' },
+                    { slot: '#4', name: 'Roblox 4', ram: '405 MB', game: 'Blox Fruits' },
+                  ].map((c) => (
+                    <div
+                      key={c.slot}
+                      className="rounded-xl border border-white/10 bg-[#10131F] p-3 transition hover:border-[#8B5CF6]/45"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-white">
+                          <span className="mr-1.5 font-mono text-[10.5px] text-[#A78BFA]">{c.slot}</span>
+                          {c.name}
+                        </span>
+                        <span className="h-2 w-2 rounded-full bg-[#22C55E]" />
+                      </div>
+                      <div
+                        className={`mt-2.5 flex h-14 flex-col items-center justify-center rounded-lg border text-center transition ${
+                          previewEco
+                            ? 'border-[#22C55E]/25 bg-[#0A1815]'
+                            : 'border-[#38BDF8]/30 bg-gradient-to-br from-[#162038] to-[#0D111E]'
+                        }`}
+                      >
+                        <span
+                          className={`font-mono text-[10px] font-bold ${
+                            previewEco ? 'text-[#4ADE80]' : 'text-[#38BDF8]'
+                          }`}
+                        >
+                          {previewEco ? 'ECO · 320×180' : 'HD · 1280×720'}
+                        </span>
+                        <span className="mt-0.5 text-[9.5px] text-[#94A3B8]">
+                          {previewEco ? `${c.ram} • AFK` : c.game}
+                        </span>
                       </div>
                     </div>
                   ))}
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-2xl border border-white/10 bg-[#0D101B]/90 p-3.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#A78BFA]">
+
+              <div className="grid grid-cols-2 gap-3.5">
+                <div className="rounded-2xl border border-white/10 bg-[#0D101B] p-4">
+                  <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#A78BFA]">
+                    <Zap className="h-3.5 w-3.5" />
                     Auto-Delta
                   </div>
                   <div className="mt-1 font-display text-sm font-bold text-white">
-                    Shared Key Sync
+                    Shared Key &amp; Scripts
                   </div>
                 </div>
-                <div className="rounded-2xl border border-white/10 bg-[#0D101B]/90 p-3.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#22D3EE]">
-                    Root Ready
+                <div className="rounded-2xl border border-white/10 bg-[#0D101B] p-4">
+                  <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#38BDF8]">
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    Root File Mgr
                   </div>
                   <div className="mt-1 font-display text-sm font-bold text-white">
-                    Tap to Expand HD
+                    Built-In Dual Pane
                   </div>
                 </div>
               </div>
@@ -238,17 +290,58 @@ export default function ProductsView({
         </div>
       </section>
 
-      <div id="catalog" className="flex flex-wrap items-end justify-between gap-3 pt-1">
+      {/* Feature Bento Grid */}
+      <section id="features" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          {
+            icon: Grid,
+            accent: 'text-[#A78BFA] bg-[#8B5CF6]/15 border-[#8B5CF6]/35',
+            title: 'Live Dashboard',
+            desc: 'All clones stream inside ReLife with full touch, keyboard, mute, and auto-landscape.',
+          },
+          {
+            icon: Leaf,
+            accent: 'text-[#4ADE80] bg-[#22C55E]/15 border-[#22C55E]/35',
+            title: 'Eco 320p AFK',
+            desc: 'Shrinks idle clones to 320×180 so budget cloud phones hold 6–9+ clones smoothly.',
+          },
+          {
+            icon: Zap,
+            accent: 'text-[#38BDF8] bg-[#38BDF8]/15 border-[#38BDF8]/35',
+            title: 'Auto-Delta Sync',
+            desc: 'Detects every clone folder and auto-syncs your Delta key and AutoExecute scripts.',
+          },
+          {
+            icon: RefreshCw,
+            accent: 'text-amber-300 bg-amber-500/15 border-amber-400/35',
+            title: '24/7 Rejoiner',
+            desc: 'Catches crashes, freezes, white/black screens, and relaunches cleanly with webhooks.',
+          },
+        ].map((f) => {
+          const Icon = f.icon;
+          return (
+            <div key={f.title} className="relife-card bento-hover rounded-2xl p-5">
+              <div className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border ${f.accent}`}>
+                <Icon className="h-5 w-5" />
+              </div>
+              <h3 className="mt-4 font-display text-base font-bold text-white">{f.title}</h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8]">{f.desc}</p>
+            </div>
+          );
+        })}
+      </section>
+
+      <div id="catalog" className="flex flex-wrap items-end justify-between gap-3 pt-2">
         <div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#22C55E]/35 bg-[#22C55E]/10 px-3 py-1 text-[11px] font-semibold text-[#86EFAC]">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#22C55E]/35 bg-[#22C55E]/10 px-3 py-1 text-[11px] font-bold text-[#86EFAC]">
             <ShoppingBag className="h-3.5 w-3.5" />
             ReLife Store
           </span>
           <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
-            Products
+            Store Packages
           </h2>
           <p className="mt-1 text-xs text-[#94A3B8] sm:text-sm">
-            Choose a package, complete payment, upload your receipt, and track your delivery inside Orders.
+            Pick a plan, submit payment proof, and receive your key directly inside Orders.
           </p>
         </div>
       </div>

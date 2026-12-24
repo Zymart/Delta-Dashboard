@@ -93,7 +93,7 @@ export default function NotificationsPanel({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5 anim-enter">
       {err && (
         <div className="rounded-xl border border-[#EF4444]/50 bg-[#EF4444]/10 px-4 py-3 text-sm text-[#FCA5A5]">
           {err}
@@ -107,9 +107,11 @@ export default function NotificationsPanel({
 
       <div className="relife-card rounded-2xl p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Bell className="h-4 w-4 text-amber-400" />
-            <h3 className="text-sm font-bold text-white">Notifications &amp; Security Codes</h3>
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#8B5CF6]/35 bg-[#8B5CF6]/15 text-[#A78BFA]">
+              <Bell className="h-4 w-4" />
+            </div>
+            <h3 className="font-display text-base font-bold text-white">Notifications &amp; Security Codes</h3>
             {openCount > 0 && (
               <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-mono text-[10.5px] font-bold text-amber-300">
                 {openCount} ACTION NEEDED
