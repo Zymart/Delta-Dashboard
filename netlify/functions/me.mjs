@@ -8,10 +8,12 @@ import {
 import { sanitizeKeyForClient } from './lib/license-core.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
 import { isMailerConfigured } from './lib/mailer.mjs';
+import { getAccess, publicConfig } from './lib/roles.mjs';
 
-export default async (req) => {
-  const store = getLicenseStore();
-  const config = await getGlobalConfig(store);
+export default (req) => handleMe(req, getLicenseStore());
+
+export async function handleMe(req, store) {
+  const config = publicConfig(await getGlobalConfig(store));
   const oauthConfigured = Boolean(process.env.DISCORD_CLIENT_ID && process.env.DISCORD_CLIENT_SECRET);
   const mailerConfigured = isMailerConfigured();
   const session = await resolveVerifiedSession(req, store);
@@ -149,7 +151,7 @@ export default async (req) => {
     onboardingComplete: session.emailVerified && session.discordConnected,
     oauthConfigured,
     mailerConfigured,
-    isOwner: session.isOwner,
+    ...await getAccess(store, session),
     redeemedKey,
     user: {
       accountId: session.accountId,
@@ -166,4 +168,4 @@ export default async (req) => {
     pendingDeltaKeyQueued: sanitizedKeys.some((k) => k.pendingDeltaKeyQueued),
     config,
   });
-};
+}

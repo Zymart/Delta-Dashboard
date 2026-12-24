@@ -1,18 +1,72 @@
 import { useEffect, useState } from 'react';
 import {
-  Mail,
-  Lock,
-  ShieldCheck,
   ArrowRight,
-  KeyRound,
-  RefreshCw,
-  CheckCircle2,
+  Eye,
+  EyeOff,
+  LoaderCircle,
   LogOut,
-  AlertTriangle,
+  MailCheck,
+  RefreshCw,
+  ShieldCheck,
 } from 'lucide-react';
+import { request } from '../lib/api.js';
+
+const headings = {
+  login: 'Sign in to ReLife',
+  register: 'Create an account',
+  verify_email: 'Verify your email',
+  connect_discord: 'Connect Discord',
+  forgot: 'Reset your password',
+  reset: 'Set a new password',
+};
+const labels = {
+  login: 'Sign in',
+  register: 'Create account',
+  verify_email: 'Verify email',
+  forgot: 'Send reset link',
+  reset: 'Save password',
+};
+const inputClass =
+  'relife-subcard min-h-12 w-full rounded-xl px-3.5 text-base text-white placeholder:text-zinc-500 sm:text-sm';
+const buttonClass =
+  'inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-sm disabled:opacity-50';
+const linkClass =
+  'cursor-pointer text-sm font-semibold text-[#ff777e] hover:underline disabled:text-zinc-400';
+
+function PasswordField({ label, name, newPassword }) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="space-y-2">
+      <label htmlFor={name} className="block text-sm font-medium">
+        {label}
+      </label>
+      <div className="relative">
+        <input
+          id={name}
+          name={name}
+          type={visible ? 'text' : 'password'}
+          required
+          autoComplete={newPassword ? 'new-password' : 'current-password'}
+          minLength={newPassword ? 8 : undefined}
+          maxLength={128}
+          placeholder={newPassword && name === 'password' ? 'At least 8 characters' : undefined}
+          className={inputClass + ' pr-12'}
+        />
+        <button
+          type="button"
+          aria-label={(visible ? 'Hide ' : 'Show ') + label.toLowerCase()}
+          onClick={() => setVisible(!visible)}
+          className="absolute inset-y-0 right-0 grid w-12 cursor-pointer place-items-center text-zinc-400 hover:text-white"
+        >
+          {visible ? <EyeOff size={17} /> : <Eye size={17} />}
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export default function AuthPanel({
-  mode, // 'login' | 'register' | 'verify_email' | 'connect_discord' | 'forgot' | 'reset'
+  mode,
   initialEmail = '',
   resetToken = '',
   oauthConfigured = true,
@@ -21,501 +75,242 @@ export default function AuthPanel({
   onLogout,
 }) {
   const [email, setEmail] = useState(initialEmail);
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
-  const [resendCooldown, setResendCooldown] = useState(0);
-  const [err, setErr] = useState('');
-  const [msg, setMsg] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+
+  const login = mode === 'login';
+  const register = mode === 'register';
+  const verify = mode === 'verify_email';
+  const connect = mode === 'connect_discord';
+  const reset = mode === 'reset';
+  const missingToken = reset && !resetToken;
+  const blocked = missingToken || (connect && !oauthConfigured);
 
   useEffect(() => {
-    if (initialEmail && !email) setEmail(initialEmail);
+    if (initialEmail) setEmail(initialEmail);
   }, [initialEmail]);
 
   useEffect(() => {
-    setErr('');
-    setMsg('');
+    setError('');
+    setMessage('');
+    setCode('');
   }, [mode]);
 
   useEffect(() => {
-    if (resendCooldown <= 0) return;
-    const t = setInterval(() => setResendCooldown((v) => Math.max(0, v - 1)), 1000);
-    return () => clearInterval(t);
-  }, [resendCooldown]);
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown(cooldown - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
 
-  async function postAccount(payload) {
+  useEffect(() => {
+    if (!reset || !message) return;
+    const timer = setTimeout(() => onNavigate('/login'), 1500);
+    return () => clearTimeout(timer);
+  }, [reset, message, onNavigate]);
+
+  async function send(payload) {
+    if (busy) return;
     setBusy(true);
-    setErr('');
-    setMsg('');
+    setError('');
+    setMessage('');
     try {
-      const res = await fetch('/api/auth-account', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || data.message || 'Request failed');
-      return data;
+      const data = await request('auth-account', payload);
+      if (payload.action === 'forgotPassword') {
+        setMessage('If this email has an account, check your inbox for a reset link.');
+      } else if (payload.action === 'resetPassword') {
+        setMessage('Password saved. Returning to sign in…');
+      } else if (payload.action === 'resendCode' && !data.alreadyVerified) {
+        setCooldown(45);
+        setCode('');
+        setMessage('A new code was sent.');
+      } else {
+        if (register) setCooldown(45);
+        await onAuthChanged();
+        if (data.emailVerified && data.discordConnected) onNavigate('/products');
+      }
+    } catch (ex) {
+      setError(ex.message);
     } finally {
       setBusy(false);
     }
   }
 
-  async function handleRegister(e) {
-    e.preventDefault();
-    try {
-      const data = await postAccount({
-        action: 'register',
-        email,
-        password,
-        confirmPassword,
-      });
-      setResendCooldown(45);
-      setMsg(
-        `Verification code sent to ${data.email}. If you don't see it in Recent / Inbox, check your Gmail Spam folder.`
-      );
-      await onAuthChanged();
-    } catch (ex) {
-      setErr(ex.message);
+  function submit(event) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const password = form.get('password');
+    const confirmPassword = form.get('confirmPassword');
+    if ((register || reset) && password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
     }
-  }
-
-  async function handleVerifyEmail(e) {
-    e.preventDefault();
-    try {
-      const data = await postAccount({
-        action: 'verifyEmail',
-        email,
-        code,
-      });
-      setMsg('Email verified!');
-      await onAuthChanged();
-      if (data.discordConnected) {
-        onNavigate('/products');
-      }
-    } catch (ex) {
-      setErr(ex.message);
-    }
-  }
-
-  async function handleResend() {
-    if (resendCooldown > 0) return;
-    try {
-      const data = await postAccount({ action: 'resendCode', email });
-      setResendCooldown(45);
-      setMsg(
-        data.message ||
-          'New code sent. Check your Gmail Spam / Junk folder if it does not show in Recent.'
-      );
-    } catch (ex) {
-      setErr(ex.message);
-    }
-  }
-
-  async function handleLogin(e) {
-    e.preventDefault();
-    try {
-      const data = await postAccount({ action: 'login', email, password });
-      await onAuthChanged();
-      if (data.emailVerified && data.discordConnected) {
-        onNavigate('/products');
-      }
-    } catch (ex) {
-      setErr(ex.message);
-    }
-  }
-
-  async function handleForgot(e) {
-    e.preventDefault();
-    try {
-      const data = await postAccount({ action: 'forgotPassword', email });
-      setMsg(
-        data.message ||
-          'Reset link sent! Check your Gmail Spam / Junk folder if you do not see it in Recent.'
-      );
-    } catch (ex) {
-      setErr(ex.message);
-    }
-  }
-
-  async function handleReset(e) {
-    e.preventDefault();
-    try {
-      const data = await postAccount({
-        action: 'resetPassword',
-        token: resetToken,
-        password,
-        confirmPassword,
-      });
-      setMsg(data.message || 'Password updated! Redirecting to sign in...');
-      setPassword('');
-      setConfirmPassword('');
-      setTimeout(() => onNavigate('/login'), 1500);
-    } catch (ex) {
-      setErr(ex.message);
-    }
+    if (login) return send({ action: 'login', email, password });
+    if (register) return send({ action: 'register', email, password, confirmPassword });
+    if (verify) return send({ action: 'verifyEmail', email, code });
+    if (reset) return send({ action: 'resetPassword', token: resetToken, password, confirmPassword });
+    return send({ action: 'forgotPassword', email });
   }
 
   return (
-    <div className="mx-auto max-w-md py-6 anim-enter">
-      <div className="hero-surface rounded-[28px] p-6 sm:p-8 space-y-5">
-        <div className="text-center space-y-2">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#8B5CF6] to-[#38BDF8] text-[#06070D] shadow-[0_10px_26px_rgba(139,92,246,0.32)]">
-            {mode === 'connect_discord' ? (
-              <ShieldCheck className="h-6 w-6" />
-            ) : mode === 'forgot' || mode === 'reset' ? (
-              <KeyRound className="h-6 w-6" />
-            ) : (
-              <Lock className="h-6 w-6" />
-            )}
-          </div>
-          <h2 className="font-display text-2xl font-bold text-white">
-            {mode === 'login' && 'Sign in to ReLife'}
-            {mode === 'register' && 'Create Account'}
-            {mode === 'verify_email' && 'Verify Your Email'}
-            {mode === 'connect_discord' && 'Connect Discord'}
-            {mode === 'forgot' && 'Reset Password'}
-            {mode === 'reset' && 'Set New Password'}
-          </h2>
-          <p className="text-xs text-[#94A3B8]">
-            {mode === 'login' && 'Sign in with your Gmail and ReLife password.'}
-            {mode === 'register' && 'Enter your Gmail and create a password for ReLife.'}
-            {mode === 'verify_email' && `Enter the 6-digit code sent to ${email || 'your email'}.`}
-            {mode === 'connect_discord' && 'Link your Discord account to complete setup.'}
-            {mode === 'forgot' && 'We will send a password reset link to your Gmail.'}
-            {mode === 'reset' && 'Enter a new password for your ReLife account.'}
+    <section className="anim-enter mx-auto w-full max-w-[440px] py-4 sm:py-10">
+      <div className="relife-card space-y-6 rounded-2xl p-5 text-white sm:p-8">
+        <header className="space-y-2">
+          {verify && <MailCheck className="mb-4 text-[#ff646a]" size={28} />}
+          {connect && <ShieldCheck className="mb-4 text-[#ff646a]" size={28} />}
+          <h1 className="text-2xl font-bold tracking-tight">{headings[mode]}</h1>
+          {verify && (
+            <p className="text-sm leading-6 text-zinc-400 [overflow-wrap:anywhere]">
+              Enter the six-digit code sent to {email || 'your inbox'}.
+            </p>
+          )}
+          {connect && (
+            <p className="text-sm text-zinc-400">
+              {oauthConfigured
+                ? 'Link your Discord account to finish signing up.'
+                : 'Discord sign-in is currently unavailable.'}
+            </p>
+          )}
+          {missingToken && <p className="text-sm text-zinc-400">This reset link is incomplete.</p>}
+        </header>
+
+        {error && (
+          <p role="alert" className="text-sm text-rose-300 [overflow-wrap:anywhere]">
+            {error}
           </p>
-        </div>
-
-        {err && (
-          <div className="rounded-xl border border-[#EF4444]/50 bg-[#EF4444]/10 px-3.5 py-2.5 text-xs text-[#FCA5A5]">
-            {err}
-          </div>
+        )}
+        {message && (
+          <p role="status" className="text-sm text-emerald-300">
+            {message}
+          </p>
         )}
 
-        {msg && (
-          <div className="flex items-start gap-2 rounded-xl border border-[#22C55E]/50 bg-[#22C55E]/10 px-3.5 py-2.5 text-xs text-[#86EFAC]">
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{msg}</span>
-          </div>
+        {missingToken && (
+          <button
+            type="button"
+            onClick={() => onNavigate('/forgot-password')}
+            className={'cta-primary ' + buttonClass}
+          >
+            Request a new link
+          </button>
+        )}
+        {connect && oauthConfigured && (
+          <a href="/api/auth-discord" className={'cta-primary ' + buttonClass}>
+            Connect Discord <ArrowRight size={16} />
+          </a>
         )}
 
-        {mode === 'login' && (
-          <form onSubmit={handleLogin} className="space-y-3.5">
-            <div>
-              <label className="text-xs font-semibold text-[#CBD5E1]">Gmail</label>
-              <div className="relative mt-1.5">
-                <Mail className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-[#64748B]" />
+        {!connect && !blocked && !(reset && message) && (
+          <form key={mode} onSubmit={submit} className="space-y-4">
+            {(login || register || mode === 'forgot') && (
+              <label className="block space-y-2 text-sm font-medium">
+                <span className="block">Email</span>
                 <input
                   type="email"
+                  name="email"
                   required
+                  autoComplete="username"
+                  maxLength={160}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@gmail.com"
-                  className="relife-subcard w-full rounded-xl py-2.5 pl-10 pr-3.5 text-sm text-white placeholder-[#64748B] focus:border-[#22C55E] focus:outline-none"
+                  placeholder="you@example.com"
+                  className={inputClass}
                 />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold text-[#CBD5E1]">Password</label>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('/forgot-password')}
-                  className="cursor-pointer text-[11px] font-semibold text-sky-300 hover:text-sky-200"
-                >
+              </label>
+            )}
+            {(login || register || reset) && (
+              <PasswordField
+                label={reset ? 'New password' : 'Password'}
+                name="password"
+                newPassword={!login}
+              />
+            )}
+            {(register || reset) && (
+              <PasswordField label="Confirm password" name="confirmPassword" newPassword />
+            )}
+            {login && (
+              <div className="text-right">
+                <button type="button" onClick={() => onNavigate('/forgot-password')} className={linkClass}>
                   Forgot password?
                 </button>
               </div>
-              <div className="relative mt-1.5">
-                <Lock className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-[#64748B]" />
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="relife-subcard w-full rounded-xl py-2.5 pl-10 pr-3.5 text-sm text-white placeholder-[#64748B] focus:border-[#22C55E] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={busy}
-              className="cta-primary flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-5 py-3 text-xs disabled:opacity-50"
-            >
-              {busy ? 'Signing in...' : 'Sign In'}
-              <ArrowRight className="h-4 w-4" />
-            </button>
-
-            {oauthConfigured && (
-              <>
-                <div className="flex items-center gap-3 py-1">
-                  <div className="h-px flex-1 bg-white/10" />
-                  <span className="text-[10.5px] font-medium uppercase tracking-wider text-[#64748B]">or</span>
-                  <div className="h-px flex-1 bg-white/10" />
-                </div>
-                <a
-                  href="/api/auth-discord"
-                  className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-bold text-white transition hover:border-[#5865F2] hover:bg-[#5865F2]/15"
-                >
-                  Continue with Discord
-                </a>
-              </>
             )}
-
-            <p className="pt-1 text-center text-xs text-[#94A3B8]">
-              Don&apos;t have an account?{' '}
-              <button
-                type="button"
-                onClick={() => onNavigate('/register')}
-                className="cursor-pointer font-bold text-[#22C55E] hover:underline"
-              >
-                Register
-              </button>
-            </p>
-          </form>
-        )}
-
-        {mode === 'register' && (
-          <form onSubmit={handleRegister} className="space-y-3.5">
-            <div>
-              <label className="text-xs font-semibold text-[#CBD5E1]">Gmail</label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@gmail.com"
-                className="relife-subcard mt-1.5 w-full rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-[#64748B] focus:border-[#22C55E] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-[#CBD5E1]">Password</label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimum 8 characters"
-                className="relife-subcard mt-1.5 w-full rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-[#64748B] focus:border-[#22C55E] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-[#CBD5E1]">Confirm Password</label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Re-enter your password"
-                className="relife-subcard mt-1.5 w-full rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-[#64748B] focus:border-[#22C55E] focus:outline-none"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={busy}
-              className="cta-primary flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-5 py-3 text-xs disabled:opacity-50"
-            >
-              {busy ? 'Creating Account...' : 'Create Account'}
-              <ArrowRight className="h-4 w-4" />
-            </button>
-
-            <p className="pt-1 text-center text-xs text-[#94A3B8]">
-              Already have an account?{' '}
-              <button
-                type="button"
-                onClick={() => onNavigate('/login')}
-                className="cursor-pointer font-bold text-[#22C55E] hover:underline"
-              >
-                Sign In
-              </button>
-            </p>
-          </form>
-        )}
-
-        {mode === 'verify_email' && (
-          <form onSubmit={handleVerifyEmail} className="space-y-4">
-            <div className="flex items-start gap-2.5 rounded-xl border border-amber-400/45 bg-amber-500/10 px-3.5 py-3 text-xs leading-relaxed text-amber-200">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-              <div>
-                <p className="font-bold text-amber-300">
-                  Don&apos;t see the code in Recent / Inbox?
-                </p>
-                <p className="mt-0.5 text-amber-100/90">
-                  Open Gmail &rarr; <strong>Spam / Junk</strong> folder to find your ReLife code.
-                  Tap <strong>&ldquo;Report not spam&rdquo;</strong> so future codes go straight to
-                  your Inbox.
-                </p>
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-[#CBD5E1]">6-Digit Code</label>
+            {verify && (
               <input
                 type="text"
+                name="code"
                 inputMode="numeric"
                 maxLength={6}
                 required
+                autoComplete="one-time-code"
+                aria-label="Verification code"
                 value={code}
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 placeholder="000000"
-                className="relife-subcard mt-1.5 w-full rounded-xl px-4 py-3 text-center font-mono text-2xl font-bold tracking-[0.4em] text-[#22C55E] placeholder-[#334155] focus:border-[#22C55E] focus:outline-none"
+                className="relife-subcard min-h-14 w-full rounded-xl text-center font-mono text-2xl tracking-[0.35em] text-white placeholder:text-zinc-600"
               />
-            </div>
-
+            )}
             <button
               type="submit"
-              disabled={busy || code.length !== 6}
-              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#22C55E] px-5 py-3 text-xs font-bold text-[#04060A] transition hover:bg-[#16A34A] disabled:opacity-50"
+              disabled={busy || (verify && code.length !== 6)}
+              className={'cta-primary ' + buttonClass}
             >
-              {busy ? 'Verifying...' : 'Verify Email'}
+              {labels[mode]}
+              {busy ? <LoaderCircle className="animate-spin" size={17} /> : <ArrowRight size={17} />}
             </button>
-
-            <div className="flex items-center justify-between pt-1 text-xs">
-              <button
-                type="button"
-                onClick={handleResend}
-                disabled={busy || resendCooldown > 0}
-                className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-sky-300 hover:text-sky-200 disabled:text-[#64748B]"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend Code'}
-              </button>
-              {onLogout && (
-                <button
-                  type="button"
-                  onClick={onLogout}
-                  className="inline-flex cursor-pointer items-center gap-1 text-[#94A3B8] hover:text-[#FCA5A5]"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  Switch Account
-                </button>
-              )}
-            </div>
           </form>
         )}
 
-        {mode === 'connect_discord' && (
+        {login && oauthConfigured && (
           <div className="space-y-4">
-            <div className="flex items-center gap-2.5 rounded-xl border border-[#22C55E]/35 bg-[#22C55E]/10 px-4 py-3 text-xs text-[#86EFAC]">
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-              <span>
-                You are verified! Connect your Discord account to continue.
-              </span>
+            <div className="flex items-center gap-3 text-xs text-zinc-400">
+              <span className="h-px flex-1 bg-white/10" />
+              or
+              <span className="h-px flex-1 bg-white/10" />
             </div>
-
-            <a
-              href="/api/auth-discord"
-              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#5865F2] px-5 py-3 text-xs font-bold text-white shadow-[0_0_24px_rgba(88,101,242,0.3)] transition hover:bg-[#4752C4]"
-            >
-              Connect Discord
-              <ArrowRight className="h-4 w-4" />
+            <a href="/api/auth-discord" className={'cta-secondary ' + buttonClass}>
+              Continue with Discord
             </a>
+          </div>
+        )}
 
+        {verify || connect ? (
+          <div className="flex flex-wrap items-center justify-between gap-x-4">
+            {verify && (
+              <button
+                type="button"
+                disabled={busy || cooldown > 0}
+                onClick={() => send({ action: 'resendCode', email })}
+                className={linkClass + ' inline-flex min-h-11 items-center gap-2'}
+              >
+                <RefreshCw size={14} /> {cooldown > 0 ? 'Resend in ' + cooldown + 's' : 'Resend code'}
+              </button>
+            )}
             {onLogout && (
               <button
                 type="button"
                 onClick={onLogout}
-                className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/10 py-2 text-xs text-[#94A3B8] hover:text-[#FCA5A5]"
+                className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm text-zinc-400 hover:text-white"
               >
-                <LogOut className="h-3.5 w-3.5" />
-                Log Out
+                <LogOut size={14} /> Switch account
               </button>
             )}
           </div>
-        )}
-
-        {mode === 'forgot' && (
-          <form onSubmit={handleForgot} className="space-y-3.5">
-            <div className="flex items-start gap-2.5 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-amber-200">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-              <span>
-                If the reset email doesn&apos;t appear in Recent / Primary, check your Gmail{' '}
-                <strong>Spam / Junk</strong> folder and tap <strong>Report not spam</strong>.
-              </span>
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-[#CBD5E1]">Gmail</label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@gmail.com"
-                className="relife-subcard mt-1.5 w-full rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-[#64748B] focus:border-[#22C55E] focus:outline-none"
-              />
-            </div>
-
+        ) : (
+          <p className="text-center text-sm text-zinc-400">
+            {login ? 'New to ReLife? ' : register ? 'Already registered? ' : ''}
             <button
-              type="submit"
-              disabled={busy}
-              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#22C55E] px-5 py-3 text-xs font-bold text-[#04060A] transition hover:bg-[#16A34A] disabled:opacity-50"
+              type="button"
+              onClick={() => onNavigate(login ? '/register' : '/login')}
+              className={linkClass}
             >
-              {busy ? 'Sending...' : 'Send Reset Link'}
+              {login ? 'Create account' : register ? 'Sign in' : 'Back to sign in'}
             </button>
-
-            <p className="text-center text-xs text-[#94A3B8]">
-              Remembered your password?{' '}
-              <button
-                type="button"
-                onClick={() => onNavigate('/login')}
-                className="cursor-pointer font-bold text-[#22C55E] hover:underline"
-              >
-                Sign In
-              </button>
-            </p>
-          </form>
-        )}
-
-        {mode === 'reset' && (
-          <form onSubmit={handleReset} className="space-y-3.5">
-            <div>
-              <label className="text-xs font-semibold text-[#CBD5E1]">New Password</label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimum 8 characters"
-                className="relife-subcard mt-1.5 w-full rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-[#64748B] focus:border-[#22C55E] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-[#CBD5E1]">Confirm New Password</label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Re-enter new password"
-                className="relife-subcard mt-1.5 w-full rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-[#64748B] focus:border-[#22C55E] focus:outline-none"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={busy || !resetToken}
-              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#22C55E] px-5 py-3 text-xs font-bold text-[#04060A] transition hover:bg-[#16A34A] disabled:opacity-50"
-            >
-              {busy ? 'Updating...' : 'Save New Password'}
-            </button>
-          </form>
+          </p>
         )}
       </div>
-    </div>
+    </section>
   );
 }

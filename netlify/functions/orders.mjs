@@ -16,6 +16,7 @@ import {
 import { convertToUsd } from './lib/fx.mjs';
 import { generateLicenseKey, hashRefNo, normalizeRefNo, validateImageDataUrl } from './lib/crypto.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
+import { getAccess } from './lib/roles.mjs';
 
 const MAX_PENDING_PER_USER = 5;
 const RELIFE_APP_DOWNLOAD_URL =
@@ -29,12 +30,7 @@ function normalizeHighlights(raw) {
     const label = String(item.label || '').trim().slice(0, 80);
     const value = String(item.value || '').trim().slice(0, 600);
     if (!label && !value) continue;
-    const kind =
-      item.kind === 'key' || item.kind === 'link'
-        ? item.kind
-        : /^https?:\/\//i.test(value)
-          ? 'link'
-          : 'text';
+    const kind = item.kind === 'key' ? 'key' : /^https?:\/\//i.test(value) ? 'link' : 'text';
     out.push({
       id: String(item.id || `hl_${crypto.randomBytes(4).toString('hex')}`),
       label: label || 'Info',
@@ -88,8 +84,20 @@ function isOrderOwner(session, order) {
   return false;
 }
 
-export default async (req) => {
-  const store = getLicenseStore();
+function sanitizeOrderForReview(session, order) {
+  const result = sanitizeOrder(order, true);
+  result.canReview = session.isOwner || !isOrderOwner(session, order);
+  if (!session.isOwner) {
+    // Order review does not grant access to other buyers' delivered keys.
+    delete result.generatedKeys;
+    result.highlights = result.highlights.filter((h) => h.kind !== 'key');
+  }
+  return result;
+}
+
+export default (req) => handleOrders(req, getLicenseStore());
+
+export async function handleOrders(req, store) {
   const session = await resolveVerifiedSession(req, store);
   if (!session) {
     return json({ error: 'UNAUTHORIZED', message: 'Please log in first.' }, 401);
@@ -105,13 +113,14 @@ export default async (req) => {
   }
 
   const url = new URL(req.url);
+  const canReviewOrders = async () => (await getAccess(store, session)).permissions.includes('orders');
 
   if (req.method === 'GET') {
     const receiptId = (url.searchParams.get('receipt') || '').trim();
     if (receiptId) {
       const order = await store.getJson(`orders/${receiptId}`);
       if (!order) return json({ error: 'NOT_FOUND' }, 404);
-      if (!session.isOwner && !isOrderOwner(session, order)) {
+      if (!isOrderOwner(session, order) && !(await canReviewOrders())) {
         return json({ error: 'FORBIDDEN' }, 403);
       }
       const receipt = await store.getJson(`receipts/${receiptId}`);
@@ -120,14 +129,14 @@ export default async (req) => {
     }
 
     if (url.searchParams.get('all') === '1') {
-      if (!session.isOwner) return json({ error: 'FORBIDDEN' }, 403);
+      if (!(await canReviewOrders())) return json({ error: 'FORBIDDEN' }, 403);
       const all = await getAllOrders(store);
       const sorted = all.sort((a, b) => {
         if (a.status === 'pending' && b.status !== 'pending') return -1;
         if (a.status !== 'pending' && b.status === 'pending') return 1;
         return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
       });
-      return json({ orders: sorted.map((o) => sanitizeOrder(o, true)) });
+      return json({ orders: sorted.map((o) => sanitizeOrderForReview(session, o)) });
     }
 
     const mine = session.discordId ? await getOrdersForUser(store, session.discordId) : [];
@@ -238,10 +247,13 @@ export default async (req) => {
     }
 
     if (action === 'approveOrder' || action === 'rejectOrder') {
-      if (!session.isOwner) return json({ error: 'FORBIDDEN' }, 403);
+      if (!(await canReviewOrders())) return json({ error: 'FORBIDDEN' }, 403);
       const orderId = String(body.orderId || '').trim();
       const order = await store.getJson(`orders/${orderId}`);
       if (!order) return json({ error: 'Order not found.' }, 404);
+      if (!session.isOwner && isOrderOwner(session, order)) {
+        return json({ error: 'Another reviewer must handle your order.' }, 403);
+      }
       if (order.status !== 'pending') {
         return json({ error: `Order is already ${order.status}.` }, 409);
       }
@@ -267,7 +279,7 @@ export default async (req) => {
             resolved: true,
           },
         });
-        return json({ ok: true, order: sanitizeOrder(order, true) });
+        return json({ ok: true, order: sanitizeOrderForReview(session, order) });
       }
 
       // Approve order: decrement stock safely, auto-generate ReLife key(s) if included, attach Highlights + App link!
@@ -386,11 +398,15 @@ export default async (req) => {
         },
       });
 
-      return json({ ok: true, order: sanitizeOrder(order, true), generatedKeys });
+      return json({
+        ok: true,
+        order: sanitizeOrderForReview(session, order),
+        ...(session.isOwner ? { generatedKeys } : {}),
+      });
     }
 
     return json({ error: 'UNKNOWN_ACTION' }, 400);
   }
 
   return json({ error: 'METHOD_NOT_ALLOWED' }, 405);
-};
+}

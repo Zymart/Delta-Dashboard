@@ -1,11 +1,14 @@
 import { getStore } from '@netlify/blobs';
-import { generateLicenseKey } from './crypto.mjs';
+import { generateLicenseKey, randomCode } from './crypto.mjs';
 
 const STORE_NAME = 'delta-cloner-licenses';
 
 export function createMemoryStore() {
   const map = new Map();
   return {
+    async listJson(prefix) {
+      return Array.from(map.keys()).filter((key) => key.startsWith(prefix)).map((key) => JSON.parse(map.get(key)));
+    },
     async getJson(key) {
       return map.has(key) ? JSON.parse(map.get(key)) : null;
     },
@@ -40,6 +43,25 @@ export function getLicenseStore() {
       return data?.result;
     };
     return {
+      async listJson(path) {
+        const pattern = (prefix + path).replace(/[\\*?[\]]/g, '\\$&') + '*';
+        const keys = new Set();
+        let cursor = '0';
+        do {
+          const [next, batch] = await run(['SCAN', cursor, 'MATCH', pattern, 'COUNT', 500]);
+          for (const key of batch) keys.add(key);
+          cursor = String(next);
+        } while (cursor !== '0');
+        const values = [];
+        const names = [...keys];
+        for (let i = 0; i < names.length; i += 100) {
+          const batch = await run(['MGET', ...names.slice(i, i + 100)]);
+          for (const raw of batch) {
+            if (raw != null) values.push(typeof raw === 'string' ? JSON.parse(raw) : raw);
+          }
+        }
+        return values;
+      },
       async getJson(key) {
         const raw = await run(['GET', `${prefix}${key}`]);
         if (raw === null || raw === undefined) return null;
@@ -66,6 +88,22 @@ export function getLicenseStore() {
       ...extra,
     });
     return {
+      async listJson(prefix) {
+        const values = [];
+        const query = new URLSearchParams({
+          key: 'like.' + prefix.replace(/[\\%_]/g, '\\$&') + '*',
+          select: 'key,value', order: 'key.asc', limit: '250',
+        });
+        while (true) {
+          const res = await fetch(base + '?' + query, { headers: headers({ 'cache-control': 'no-store' }) });
+          if (!res.ok) throw new Error('Supabase list failed (' + res.status + ')');
+          const rows = await res.json();
+          for (const row of rows) values.push(row.value);
+          if (rows.length < 250) break;
+          query.set('and', '(key.gt.' + rows.at(-1).key + ')');
+        }
+        return values;
+      },
       async getJson(key) {
         const res = await fetch(`${base}?key=eq.${encodeURIComponent(key)}&select=value`, {
           method: 'GET',
@@ -101,6 +139,15 @@ export function getLicenseStore() {
 
   const blobs = getStore({ name: STORE_NAME, consistency: 'strong' });
   return {
+    async listJson(prefix) {
+      const values = [];
+      const { blobs: entries } = await blobs.list({ prefix });
+      for (let i = 0; i < entries.length; i += 12) {
+        const rows = await Promise.all(entries.slice(i, i + 12).map(({ key }) => blobs.get(key, { type: 'json' })));
+        values.push(...rows.filter(Boolean));
+      }
+      return values;
+    },
     async getJson(key) {
       const val = await blobs.get(key, { type: 'json' });
       return val ?? null;
@@ -139,11 +186,13 @@ export async function getEffectiveOwnerDiscordIds(store) {
   return ids;
 }
 
+// A process-local fallback for tests. Deployments must share a persistent secret.
+const ephemeralSecret = randomCode(32);
 export function getSessionSecret() {
   return (
     process.env.SESSION_SECRET ||
     process.env.DISCORD_CLIENT_SECRET ||
-    'dev-fallback-change-session-secret-on-netlify'
+    ephemeralSecret
   );
 }
 

@@ -1,214 +1,202 @@
 import { useState } from 'react';
 import {
-  ReceiptText,
-  Clock,
-  CheckCircle2,
-  XCircle,
-  RefreshCw,
-  KeyRound,
-  Copy,
   Check,
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  Copy,
   ExternalLink,
-  Download,
-  Sparkles,
+  KeyRound,
+  ReceiptText,
+  RefreshCw,
+  XCircle,
 } from 'lucide-react';
 import { currencySymbol } from '../lib/imageUtils.js';
 
-export default function OrdersPanel({ orders, loading, onRefresh, onGoRedeem }) {
-  const [copiedId, setCopiedId] = useState('');
+const control =
+  'inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl px-3.5 text-sm disabled:opacity-50';
+const statuses = {
+  pending: { Icon: Clock, label: 'In review', color: 'text-amber-300' },
+  approved: { Icon: CheckCircle2, label: 'Approved', color: 'text-emerald-300' },
+  rejected: { Icon: XCircle, label: 'Rejected', color: 'text-rose-300' },
+};
 
-  function copyText(text, id) {
-    navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(''), 1800);
+function DeliveryItem({ item }) {
+  const [feedback, setFeedback] = useState('');
+  const link = /^https?:\/\//i.test(item.value);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(item.value);
+      setFeedback('Copied');
+    } catch {
+      setFeedback('Select the text to copy it manually.');
+    }
+    setTimeout(() => setFeedback(''), 2400);
   }
 
   return (
-    <div className="space-y-5 anim-enter">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#8B5CF6]/35 bg-[#8B5CF6]/15 text-[#A78BFA]">
-            <ReceiptText className="h-5 w-5" />
+    <div className="relife-subcard flex flex-col gap-3 rounded-xl p-3.5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0 space-y-1">
+        <div className="text-xs font-medium text-zinc-400">{item.label}</div>
+        <p className="select-all font-mono text-sm text-white">{item.value}</p>
+        {feedback && feedback !== 'Copied' && (
+          <p role="status" className="text-xs text-rose-300">
+            {feedback}
+          </p>
+        )}
+      </div>
+      <div className="flex shrink-0 flex-wrap gap-2">
+        {link && (
+          <a
+            href={item.value}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={'cta-secondary ' + control}
+          >
+            <ExternalLink size={15} /> Open
+          </a>
+        )}
+        {item.value && (
+          <button type="button" aria-live="polite" onClick={copy} className={'cta-secondary ' + control}>
+            {feedback === 'Copied' ? (
+              <>
+                <Check size={15} /> Copied
+              </>
+            ) : (
+              <>
+                <Copy size={15} /> Copy
+              </>
+            )}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Order({ order, onGoRedeem }) {
+  const { Icon, label, color } = statuses[order.status] || statuses.pending;
+  const approved = order.status === 'approved';
+  const highlights = order.highlights || [];
+  const showDelivery = Boolean(order.ownerMessage || highlights.length);
+  const canRedeem =
+    approved && onGoRedeem && (order.includeRelifeSub || highlights.some((item) => item.kind === 'key'));
+  const date = new Date(order.createdAt);
+  const total = Number(order.totalPrice).toLocaleString(undefined, { maximumFractionDigits: 2 });
+  const [expanded, setExpanded] = useState(showDelivery);
+
+  return (
+    <article className="relife-card rounded-2xl text-white [overflow-wrap:anywhere]">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+        className="flex w-full cursor-pointer items-center gap-3 rounded-2xl p-4 text-left transition hover:bg-white/[0.025] sm:gap-5 sm:p-5"
+      >
+        <div className="hidden size-11 shrink-0 items-center justify-center rounded-xl bg-white/5 text-zinc-400 sm:flex">
+          <ReceiptText size={20} />
+        </div>
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="font-semibold">
+            {order.productName} <span className="text-sm font-normal text-zinc-400">× {order.quantity}</span>
           </div>
-          <div>
-            <h2 className="font-display text-xl font-bold text-white">My Orders ({orders.length})</h2>
-            <p className="text-xs text-[#94A3B8]">Track payment reviews, approved keys, and download links.</p>
+          <div className="text-xs text-zinc-400">
+            <time dateTime={order.createdAt}>
+              {date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+            </time>
+            <span className="mx-2">·</span>
+            <span className="font-mono">{order.id}</span>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onRefresh}
-          className="cta-secondary inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-[#38BDF8]' : ''}`} />
-          Refresh
-        </button>
-      </div>
+        <div className="flex max-w-[43%] flex-col items-end gap-1.5 text-right tabular-nums">
+          <span className="font-semibold">
+            {currencySymbol(order.currency)}
+            {total} <span className="text-xs font-normal text-zinc-400">{order.currency}</span>
+          </span>
+          <span className={'inline-flex items-center gap-1.5 text-xs font-medium ' + color}>
+            <Icon size={14} />
+            {label}
+          </span>
+        </div>
+        <ChevronDown
+          size={16}
+          className={'shrink-0 text-zinc-400 transition ' + (expanded ? 'rotate-180' : '')}
+        />
+      </button>
 
+      {expanded && (
+        <div className="space-y-4 border-t border-white/10 p-4 sm:p-5">
+          <dl className="grid gap-3 text-sm sm:grid-cols-3">
+            <div>
+              <dt className="text-xs text-zinc-400">Placed</dt>
+              <dd className="mt-1">{date.toLocaleString()}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-zinc-400">Payment method</dt>
+              <dd className="mt-1">{order.paymentMethodLabel || '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-zinc-400">Reference</dt>
+              <dd className="mt-1 select-all font-mono">{order.referenceNo || '—'}</dd>
+            </div>
+            {order.currency !== 'USD' && order.totalPriceUsd > 0 && (
+              <div>
+                <dt className="text-xs text-zinc-400">Estimated USD total</dt>
+                <dd className="mt-1">${Number(order.totalPriceUsd).toFixed(2)}</dd>
+              </div>
+            )}
+          </dl>
+          {(showDelivery || canRedeem) && (
+            <section className="space-y-3 border-t border-white/10 pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-sm font-semibold">{approved ? 'Delivery' : 'Order update'}</h2>
+                {canRedeem && (
+                  <button type="button" onClick={onGoRedeem} className={'cta-primary ' + control}>
+                    <KeyRound size={16} /> Redeem key
+                  </button>
+                )}
+              </div>
+              {order.ownerMessage && (
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-300">
+                  {order.ownerMessage}
+                </p>
+              )}
+              {highlights.map((item, i) => (
+                <DeliveryItem key={item.id || i} item={item} />
+              ))}
+            </section>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+export default function OrdersPanel({ orders = [], loading, onRefresh, onGoRedeem }) {
+  return (
+    <section className="anim-enter space-y-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="page-title">My orders</h1>
+        <button type="button" disabled={loading} onClick={onRefresh} className={'cta-secondary ' + control}>
+          <RefreshCw className={loading ? 'animate-spin' : ''} size={15} /> Refresh
+        </button>
+      </header>
       {orders.length === 0 ? (
-        <div className="relife-card rounded-2xl p-10 text-center space-y-2">
-          <ReceiptText className="mx-auto h-9 w-9 text-[#475569]" />
-          <div className="text-sm font-semibold text-white">No orders yet</div>
-          <p className="text-xs text-[#94A3B8]">Browse the Products tab to place your first order.</p>
+        <div
+          role="status"
+          className="relife-card flex flex-col items-center gap-3 rounded-2xl px-5 py-16 text-zinc-400"
+        >
+          <ReceiptText size={28} />
+          <p className="text-sm font-medium">{loading ? 'Loading orders…' : 'No orders yet'}</p>
         </div>
       ) : (
         <div className="space-y-3">
-          {orders.map((o) => {
-            const sym = currencySymbol(o.currency);
-            const isPending = o.status === 'pending';
-            const isApproved = o.status === 'approved';
-            return (
-              <div
-                key={o.id}
-                className={`relife-card rounded-2xl p-5 border ${
-                  isApproved
-                    ? 'border-[#22C55E]/40'
-                    : isPending
-                      ? 'border-amber-400/40'
-                      : 'border-[#EF4444]/40'
-                }`}
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-[#94A3B8]">{o.id}</span>
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
-                          isApproved
-                            ? 'bg-[#22C55E]/15 text-[#86EFAC]'
-                            : isPending
-                              ? 'bg-amber-500/15 text-amber-300'
-                              : 'bg-[#EF4444]/15 text-[#FCA5A5]'
-                        }`}
-                      >
-                        {isApproved ? (
-                          <CheckCircle2 className="h-3 w-3" />
-                        ) : isPending ? (
-                          <Clock className="h-3 w-3" />
-                        ) : (
-                          <XCircle className="h-3 w-3" />
-                        )}
-                        {isPending ? 'IN QUEUE' : o.status.toUpperCase()}
-                      </span>
-                    </div>
-                    <h3 className="mt-1 text-sm font-bold text-white">
-                      {o.productName} × {o.quantity}
-                    </h3>
-                    <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#94A3B8]">
-                      <span>
-                        Paid: <strong className="font-mono text-white">{sym}{Number(o.totalPrice).toLocaleString()} {o.currency}</strong>
-                        {o.currency !== 'USD' ? ` (≈ $${Number(o.totalPriceUsd || 0).toFixed(2)})` : ''}
-                      </span>
-                      <span>Method: <strong className="text-[#CBD5E1]">{o.paymentMethodLabel}</strong></span>
-                      <span>Ref: <strong className="font-mono text-[#CBD5E1]">{o.referenceNo}</strong></span>
-                    </div>
-                    <div className="mt-1 font-mono text-[10.5px] text-[#64748B]">
-                      {new Date(o.createdAt).toLocaleString()}
-                    </div>
-                  </div>
-                </div>
-
-                {(o.ownerMessage || (Array.isArray(o.highlights) && o.highlights.length > 0)) && (
-                  <div className="mt-4 relife-subcard rounded-xl p-4 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#86EFAC]">
-                        {isApproved ? 'Seller Delivery Message' : 'Order Update'}
-                      </div>
-                      {isApproved && onGoRedeem && (o.includeRelifeSub || (o.highlights || []).some((h) => h.kind === 'key')) && (
-                        <button
-                          type="button"
-                          onClick={onGoRedeem}
-                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#22C55E] px-3 py-1 text-[11px] font-bold text-[#04060A] hover:bg-[#16A34A]"
-                        >
-                          <KeyRound className="h-3 w-3" />
-                          Redeem Key in My Keys
-                        </button>
-                      )}
-                    </div>
-
-                    {o.ownerMessage && (
-                      <p className="whitespace-pre-wrap select-all text-xs leading-relaxed text-[#E2E8F0]">
-                        {o.ownerMessage}
-                      </p>
-                    )}
-
-                    {Array.isArray(o.highlights) && o.highlights.length > 0 && (
-                      <div className="space-y-2 pt-1">
-                        {o.highlights.map((h) => {
-                          const cid = `${o.id}_${h.id || h.label}`;
-                          const isKey = h.kind === 'key';
-                          const isLink = h.kind === 'link' || /^https?:\/\//i.test(String(h.value || ''));
-                          return (
-                            <div
-                              key={cid}
-                              className={`flex flex-col gap-2 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between ${
-                                isKey
-                                  ? 'border-[#22C55E]/45 bg-[#22C55E]/[0.08]'
-                                  : isLink
-                                    ? 'border-sky-400/40 bg-sky-500/[0.08]'
-                                    : 'border-amber-400/35 bg-amber-500/[0.07]'
-                              }`}
-                            >
-                              <div className="min-w-0 flex-1 space-y-1">
-                                <div
-                                  className={`flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-wider ${
-                                    isKey ? 'text-[#86EFAC]' : isLink ? 'text-sky-300' : 'text-amber-300'
-                                  }`}
-                                >
-                                  {isKey ? (
-                                    <KeyRound className="h-3.5 w-3.5" />
-                                  ) : isLink ? (
-                                    <Download className="h-3.5 w-3.5" />
-                                  ) : (
-                                    <Sparkles className="h-3.5 w-3.5" />
-                                  )}
-                                  {h.label}
-                                </div>
-                                <div className="select-all break-all font-mono text-xs font-bold text-white sm:text-sm">
-                                  {h.value}
-                                </div>
-                              </div>
-                              <div className="flex shrink-0 items-center gap-1.5">
-                                {isLink && (
-                                  <a
-                                    href={h.value}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-black/40 px-2.5 py-2 text-[11px] font-bold text-sky-200 hover:bg-sky-500/20"
-                                  >
-                                    <ExternalLink className="h-3.5 w-3.5" />
-                                    Open
-                                  </a>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => copyText(h.value, cid)}
-                                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
-                                    isKey
-                                      ? 'bg-[#22C55E] text-[#04060A] hover:bg-[#16A34A]'
-                                      : 'bg-white text-[#04060A] hover:bg-[#E2E8F0]'
-                                  }`}
-                                >
-                                  {copiedId === cid ? (
-                                    <Check className="h-3.5 w-3.5" />
-                                  ) : (
-                                    <Copy className="h-3.5 w-3.5" />
-                                  )}
-                                  {copiedId === cid ? 'Copied!' : 'Copy'}
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          {orders.map((order) => (
+            <Order key={order.id} order={order} onGoRedeem={onGoRedeem} />
+          ))}
         </div>
       )}
-    </div>
+    </section>
   );
 }

@@ -9,18 +9,19 @@ import {
 import { convertToUsd, getUsdRates, SUPPORTED_CURRENCIES } from './lib/fx.mjs';
 import { safeEqualHex, sha256Hex, validateImageDataUrl } from './lib/crypto.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
+import { getAccess } from './lib/roles.mjs';
 
-async function isAuthorizedOwner(req, store) {
+async function canManageProducts(req, store) {
   const session = await resolveVerifiedSession(req, store);
-  if (session?.isOwner) return true;
+  if ((await getAccess(store, session)).permissions.includes('products')) return true;
   const secret = (process.env.ADMIN_API_SECRET || '').trim();
   const hdr = (req.headers.get('x-admin-secret') || '').trim();
   return Boolean(secret && hdr && safeEqualHex(sha256Hex(secret), sha256Hex(hdr)));
 }
 
-export default async (req) => {
-  const store = getLicenseStore();
+export default (req) => handleProducts(req, getLicenseStore());
 
+export async function handleProducts(req, store) {
   if (req.method === 'GET') {
     const [items, rates, stockFeed] = await Promise.all([
       getProducts(store),
@@ -41,8 +42,8 @@ export default async (req) => {
   }
 
   if (req.method === 'POST') {
-    if (!(await isAuthorizedOwner(req, store))) {
-      return json({ error: 'FORBIDDEN', message: 'Owner access required.' }, 403);
+    if (!(await canManageProducts(req, store))) {
+      return json({ error: 'FORBIDDEN', message: 'Product management permission required.' }, 403);
     }
 
     const body = await req.json().catch(() => null);
@@ -175,4 +176,4 @@ export default async (req) => {
   }
 
   return json({ error: 'METHOD_NOT_ALLOWED' }, 405);
-};
+}

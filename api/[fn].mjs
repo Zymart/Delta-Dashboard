@@ -6,6 +6,7 @@ import authDiscord from '../netlify/functions/auth-discord.mjs';
 import authLogout from '../netlify/functions/auth-logout.mjs';
 import clientEvents from '../netlify/functions/client-events.mjs';
 import config from '../netlify/functions/config.mjs';
+import marketplace from '../netlify/functions/marketplace.mjs';
 import me from '../netlify/functions/me.mjs';
 import orders from '../netlify/functions/orders.mjs';
 import ownerApp from '../netlify/functions/owner-app.mjs';
@@ -21,6 +22,7 @@ const ROUTES = {
   'auth-logout': authLogout,
   'client-events': clientEvents,
   config,
+  marketplace,
   me,
   orders,
   'owner-app': ownerApp,
@@ -43,7 +45,7 @@ export default async function handler(req, res) {
   const url = new URL(req.url || '/', `${proto}://${host}`);
   const rawFn = Array.isArray(req.query?.fn) ? req.query.fn[0] : req.query?.fn;
   const fnName = String(rawFn || url.pathname.replace(/^\/api\//, '').split('/')[0] || '').trim();
-  const fn = ROUTES[fnName];
+  const fn = Object.hasOwn(ROUTES, fnName) && ROUTES[fnName];
 
   if (!fn) {
     res.statusCode = 404;

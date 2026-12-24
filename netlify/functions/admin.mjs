@@ -2,6 +2,7 @@ import { generateLicenseKey, safeEqualHex, sha256Hex } from './lib/crypto.mjs';
 import {
   appendKeyToIndex,
   fetchGithubLatestAppVersion,
+  getAccountByDiscordId,
   getAccountById,
   getAllAccounts,
   getAllKeyRecords,
@@ -14,6 +15,15 @@ import {
 } from './lib/store.mjs';
 import { applyKeyTimeChange, sanitizeKeyForClient } from './lib/license-core.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
+import {
+  STAFF_PERMISSIONS,
+  assignStaff,
+  getAccess,
+  isStaffAccount,
+  ownerIds,
+  setStaffPermissions,
+  staffPermissions,
+} from './lib/roles.mjs';
 
 function compareSemver(a, b) {
   const pa = String(a || '').match(/\d+/g)?.map(Number) || [];
@@ -29,20 +39,19 @@ function compareSemver(a, b) {
 
 async function resolveAdminAuth(req, store) {
   const session = await resolveVerifiedSession(req, store);
-  if (session?.isOwner) {
-    return { ok: true, isRootOwner: Boolean(session.isRootOwner), session };
-  }
+  if (session?.isOwner) return getAccess(store, session);
   const secret = (process.env.ADMIN_API_SECRET || '').trim();
   const headerSecret = (req.headers.get('x-admin-secret') || '').trim();
   if (secret && headerSecret && safeEqualHex(sha256Hex(secret), sha256Hex(headerSecret))) {
-    return { ok: true, isRootOwner: true, session: null };
+    return getAccess(store, { isOwner: true, isRootOwner: true });
   }
-  return { ok: false, isRootOwner: false, session: null };
+  return getAccess(store, session);
 }
 
-function sanitizeAccountForOwner(acc) {
+function sanitizeAccount(acc, role) {
   return {
     id: acc.id,
+    role,
     email: acc.email || '',
     emailVerified: Boolean(acc.emailVerified),
     discordId: acc.discordId || '',
@@ -56,28 +65,57 @@ function sanitizeAccountForOwner(acc) {
   };
 }
 
-export default async (req) => {
-  const store = getLicenseStore();
+function sanitizeAdminKey(rec, auth) {
+  const key = sanitizeKeyForClient(rec);
+  if (!auth.isOwner) {
+    delete key.webhookUrl;
+    delete key.notifications;
+    delete key.telemetry;
+  }
+  return key;
+}
+
+function canManageKey(rec, owners) {
+  return rec.tier !== 'owner' && !owners.has(String(rec.ownerDiscordId));
+}
+
+const SINGLE_KEY_ACTIONS = ['extendKeyTime', 'updateKey', 'resetHwid', 'deleteKey'];
+const KEY_ACTIONS = [...SINGLE_KEY_ACTIONS, 'createKey', 'extendAllKeys'];
+
+export default (req) => handleAdmin(req, getLicenseStore());
+
+export async function handleAdmin(req, store) {
   const auth = await resolveAdminAuth(req, store);
-  if (!auth.ok) {
-    return json({ error: 'FORBIDDEN', message: 'Owner access required.' }, 403);
+  const can = (permission) => auth.permissions.includes(permission);
+  if (!auth.permissions.length) {
+    return json({ error: 'FORBIDDEN', message: 'Administrative access required.' }, 403);
   }
 
   if (req.method === 'GET') {
     const url = new URL(req.url);
     const forceRefresh = url.searchParams.get('refresh') === '1';
-    const [records, config, githubLatestVersion, accounts, orders] = await Promise.all([
-      getAllKeyRecords(store),
+    const [records, config, githubLatestVersion, accounts, orders, staff, permissions] = await Promise.all([
+      can('keys') ? getAllKeyRecords(store) : [],
       getGlobalConfig(store),
-      fetchGithubLatestAppVersion(forceRefresh),
-      getAllAccounts(store),
-      getAllOrders(store),
+      auth.isOwner ? fetchGithubLatestAppVersion(forceRefresh) : '',
+      can('members') ? getAllAccounts(store) : [],
+      can('orders') ? getAllOrders(store) : [],
+      can('members') ? store.listJson('staff/') : [],
+      auth.isOwner ? staffPermissions(store) : auth.permissions,
     ]);
+    const owners = ownerIds(config);
+    const staffIds = new Set(staff.map((entry) => entry.accountId));
+    const users = accounts.map((acc) => {
+      const role = owners.has(String(acc.discordId)) ? 'owner' : staffIds.has(acc.id) ? 'staff' : 'member';
+      return sanitizeAccount(acc, role);
+    });
     const hasNewerGithubVersion = Boolean(
       githubLatestVersion &&
         (!config.latestAppVersion || compareSemver(githubLatestVersion, config.latestAppVersion) > 0)
     );
-    const sanitized = records.map(sanitizeKeyForClient);
+    const sanitized = records
+      .filter((rec) => auth.isOwner || canManageKey(rec, owners))
+      .map((rec) => sanitizeAdminKey(rec, auth));
     const pendingOrdersCount = orders.filter((o) => o.status === 'pending').length;
     const stats = {
       totalKeys: sanitized.length,
@@ -89,12 +127,13 @@ export default async (req) => {
       pendingOrders: pendingOrdersCount,
     };
     return json({
+      ...auth,
+      staffPermissions: permissions,
       keys: sanitized,
-      users: accounts.map(sanitizeAccountForOwner),
-      config,
+      users,
+      config: auth.isOwner ? config : {},
       stats,
-      isRootOwner: auth.isRootOwner,
-      rootOwnerIds: Array.from(getOwnerDiscordIds()),
+      rootOwnerIds: auth.isOwner ? Array.from(getOwnerDiscordIds()) : [],
       githubLatestVersion,
       hasNewerGithubVersion,
     });
@@ -102,7 +141,50 @@ export default async (req) => {
 
   if (req.method === 'POST') {
     const body = await req.json().catch(() => ({}));
-    const action = String(body.action || '');
+    const action = String(body?.action || '');
+
+    // All new actions default to owner-only until explicitly delegated.
+    if (!auth.isOwner) {
+      const allowed = (action === 'manageUser' && can('members')) ||
+        (KEY_ACTIONS.includes(action) && can('keys'));
+      if (!allowed) return json({ error: 'Permission denied.' }, 403);
+      if (body.tier != null && body.tier !== 'standard') {
+        return json({ error: 'Only owners can assign elevated key tiers.' }, 403);
+      }
+    }
+
+    if (action === 'setStaffPermissions') {
+      if (!Array.isArray(body.permissions) || body.permissions.some((p) => !STAFF_PERMISSIONS.includes(p))) {
+        return json({ error: 'Invalid Staff permissions.' }, 400);
+      }
+      return json({ ok: true, staffPermissions: await setStaffPermissions(store, body.permissions) });
+    }
+
+    if (action === 'setMemberRole') {
+      if (!['staff', 'member'].includes(body.role)) {
+        return json({ error: 'Choose Staff or Member.' }, 400);
+      }
+      const acc = await getAccountById(store, String(body.accountId || '').trim());
+      if (!acc) return json({ error: 'Account not found.' }, 404);
+      if (ownerIds(await getGlobalConfig(store)).has(String(acc.discordId))) {
+        return json({ error: 'Owner roles cannot be changed here.' }, 403);
+      }
+      if (body.role === 'staff' && (acc.banned || !acc.emailVerified || !acc.discordId)) {
+        return json({ error: 'Staff need an active account with verified email and linked Discord.' }, 400);
+      }
+      await assignStaff(store, acc.id, body.role === 'staff');
+      return json({ ok: true, user: sanitizeAccount(acc, body.role) });
+    }
+
+    const key = String(body?.key || '').trim().toUpperCase();
+    let rec;
+    if (SINGLE_KEY_ACTIONS.includes(action)) {
+      rec = await store.getJson(`keys/${key}`);
+      if (!rec) return json({ error: 'Key not found' }, 404);
+      if (!auth.isOwner && !canManageKey(rec, ownerIds(await getGlobalConfig(store)))) {
+        return json({ error: 'Owner keys are protected.' }, 403);
+      }
+    }
 
     if (action === 'createKey') {
       const now = new Date().toISOString();
@@ -146,29 +228,28 @@ export default async (req) => {
         };
         await store.setJson(`keys/${newKey}`, rec);
         await appendKeyToIndex(store, newKey);
-        created.push(sanitizeKeyForClient(rec));
+        created.push(sanitizeAdminKey(rec, auth));
       }
       return json({ ok: true, license: created[0], licenses: created });
     }
 
     if (action === 'extendKeyTime') {
-      const key = String(body.key || '').trim().toUpperCase();
       const mode = String(body.mode || 'extend').trim();
       const days = Number(body.days || 0);
-      const rec = await store.getJson(`keys/${key}`);
-      if (!rec) return json({ error: 'Key not found' }, 404);
       applyKeyTimeChange(rec, { mode, days, nowMs: Date.now() });
       await store.setJson(`keys/${key}`, rec);
-      return json({ ok: true, license: sanitizeKeyForClient(rec) });
+      return json({ ok: true, license: sanitizeAdminKey(rec, auth) });
     }
 
     if (action === 'extendAllKeys') {
       const days = Math.max(-365, Math.min(365, Math.trunc(Number(body.days || 0))));
       if (days === 0) return json({ error: 'Days must be non-zero.' }, 400);
       const all = await getAllKeyRecords(store);
+      const owners = auth.isOwner ? null : ownerIds(await getGlobalConfig(store));
       const nowMs = Date.now();
       let updated = 0;
       for (const rec of all) {
+        if (!auth.isOwner && !canManageKey(rec, owners)) continue;
         if (rec.status !== 'active') continue;
         // Skip lifetime keys & already-expired keys when compensating active subscriptions
         const isLifetime = !rec.expiresAt && Number(rec.durationDays || 0) === 0;
@@ -182,10 +263,6 @@ export default async (req) => {
     }
 
     if (action === 'updateKey') {
-      const key = String(body.key || '').trim().toUpperCase();
-      const rec = await store.getJson(`keys/${key}`);
-      if (!rec) return json({ error: 'Key not found' }, 404);
-
       if (body.tier) rec.tier = String(body.tier);
       if (body.maxClones != null) rec.maxClones = Math.max(1, Math.min(9, Number(body.maxClones)));
       if (body.status === 'active' || body.status === 'banned') rec.status = body.status;
@@ -193,22 +270,16 @@ export default async (req) => {
         applyKeyTimeChange(rec, { mode: 'setDays', days: Number(body.daysValid), nowMs: Date.now() });
       }
       await store.setJson(`keys/${key}`, rec);
-      return json({ ok: true, license: sanitizeKeyForClient(rec) });
+      return json({ ok: true, license: sanitizeAdminKey(rec, auth) });
     }
 
     if (action === 'resetHwid') {
-      const key = String(body.key || '').trim().toUpperCase();
-      const rec = await store.getJson(`keys/${key}`);
-      if (!rec) return json({ error: 'Key not found' }, 404);
       rec.hwidBinding = null;
       await store.setJson(`keys/${key}`, rec);
-      return json({ ok: true, license: sanitizeKeyForClient(rec) });
+      return json({ ok: true, license: sanitizeAdminKey(rec, auth) });
     }
 
     if (action === 'deleteKey') {
-      const key = String(body.key || '').trim().toUpperCase();
-      const rec = await store.getJson(`keys/${key}`);
-      if (!rec) return json({ error: 'Key not found' }, 404);
       await store.deleteKey(`keys/${key}`);
       const index = (await store.getJson('meta/key_index')) || { keys: [] };
       index.keys = index.keys.filter((k) => k !== key);
@@ -280,6 +351,8 @@ export default async (req) => {
       const cfg = await getGlobalConfig(store);
       const list = new Set(cfg.extraOwnerDiscordIds || []);
       if (subAction === 'add') {
+        const account = await getAccountByDiscordId(store, discordId);
+        if (account) await assignStaff(store, account.id, false);
         list.add(discordId);
       } else if (subAction === 'remove') {
         list.delete(discordId);
@@ -299,6 +372,11 @@ export default async (req) => {
       if (acc.discordId && rootOwners.has(String(acc.discordId))) {
         return json({ error: 'Cannot ban or lock a primary Root Owner account.' }, 403);
       }
+      const role = ownerIds(await getGlobalConfig(store)).has(String(acc.discordId)) ? 'owner'
+        : await isStaffAccount(store, accountId) ? 'staff' : 'member';
+      if (!auth.isOwner && role !== 'member') {
+        return json({ error: 'Staff can only moderate members.' }, 403);
+      }
       if (subAction === 'ban') {
         acc.banned = true;
         acc.tokenVersion = Number(acc.tokenVersion || 1) + 1; // Instant session revocation
@@ -312,7 +390,7 @@ export default async (req) => {
       }
       acc.updatedAt = new Date().toISOString();
       await saveAccount(store, acc);
-      return json({ ok: true, user: sanitizeAccountForOwner(acc) });
+      return json({ ok: true, user: sanitizeAccount(acc, role) });
     }
 
     if (action === 'updateConfig' || action === 'pushUpdateAll') {
@@ -340,4 +418,4 @@ export default async (req) => {
   }
 
   return json({ error: 'Method not allowed' }, 405);
-};
+}

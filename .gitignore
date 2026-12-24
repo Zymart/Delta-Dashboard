@@ -6,3 +6,6 @@ dist/
 !.env.example
 *.log
 backup-*.json
+scripts/demo.mjs
+scripts/demo/
+.vercel/

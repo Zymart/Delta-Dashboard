@@ -1,5 +1,6 @@
 import { fetchGithubLatestAppVersion, getGlobalConfig, getLicenseStore } from './lib/store.mjs';
 import { json } from './lib/http.mjs';
+import { publicConfig } from './lib/roles.mjs';
 
 export default async () => {
   const store = getLicenseStore();
@@ -8,7 +9,7 @@ export default async () => {
     fetchGithubLatestAppVersion(),
   ]);
   return json({
-    ...config,
+    ...publicConfig(config),
     githubLatestVersion,
     latestAppVersion: config.latestAppVersion || githubLatestVersion,
   });

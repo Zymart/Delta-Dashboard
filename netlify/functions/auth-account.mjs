@@ -92,7 +92,9 @@ function buildResetEmailHtml(resetUrl) {
 </html>`;
 }
 
-export default async (req) => {
+export default (req) => handleAccount(req, getLicenseStore());
+
+export async function handleAccount(req, store) {
   if (req.method !== 'POST') {
     return json({ error: 'METHOD_NOT_ALLOWED' }, 405);
   }
@@ -103,7 +105,7 @@ export default async (req) => {
   }
 
   const action = String(body.action || '').trim();
-  const store = getLicenseStore();
+
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
 

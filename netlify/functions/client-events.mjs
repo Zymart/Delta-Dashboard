@@ -4,7 +4,9 @@ import { json, resolveVerifiedSession } from './lib/http.mjs';
 
 const MAX_NOTIFICATIONS = 25;
 
-export default async (req) => {
+export default (req) => handleEvents(req, getLicenseStore());
+
+export async function handleEvents(req, store) {
   if (req.method !== 'POST') {
     return json({ error: 'METHOD_NOT_ALLOWED', message: 'Use POST.' }, 405);
   }
@@ -15,7 +17,7 @@ export default async (req) => {
   }
 
   const action = String(body.action || '').trim();
-  const store = getLicenseStore();
+
   const nowIso = new Date().toISOString();
 
   // Client-authenticated actions (from the ReLife Dashboard Notifications tab)
