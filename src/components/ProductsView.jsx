@@ -124,29 +124,133 @@ export default function ProductsView({
   const recentStock = Array.isArray(stockFeed) ? stockFeed.slice(0, 4) : [];
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="space-y-8">
+      {/* Editorial Dark Bento Hero */}
+      <section className="relife-card relative overflow-hidden rounded-[28px] p-6 sm:p-10">
+        <div className="anim-aurora pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-[#8B5CF6]/25 blur-[90px]" />
+        <div className="anim-aurora pointer-events-none absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-[#22D3EE]/20 blur-[90px]" />
+
+        <div className="relative z-10 grid items-center gap-8 lg:grid-cols-12">
+          {/* Left Hero Copy + Stats */}
+          <div className="space-y-5 lg:col-span-7 anim-fade-up">
+            <span className="inline-flex items-center gap-2 rounded-full border border-[#8B5CF6]/40 bg-[#8B5CF6]/12 px-3.5 py-1 text-[11px] font-semibold tracking-wide text-[#DDD6FE]">
+              <span className="h-2 w-2 rounded-full bg-[#22C55E] animate-pulse" />
+              ReLife v1.0.134 &bull; Eco Ultra-AFK Live
+            </span>
+
+            <h1 className="font-display text-3xl font-bold leading-[1.06] tracking-tight text-white sm:text-5xl">
+              Run 9 Roblox Clones.{' '}
+              <span className="iridescent-text">Zero Lag.</span>
+            </h1>
+
+            <p className="max-w-xl text-sm leading-relaxed text-[#94A3B8] sm:text-base">
+              Built-in Live Dashboard, automatic Delta key sync, and new{' '}
+              <strong className="text-white">Eco 320&times;180 Ultra-AFK Mode</strong> so even
+              budget cloud phones stay smooth 24/7.
+            </p>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <a
+                href="#catalog"
+                className="btn-shimmer inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-[#8B5CF6] to-[#22D3EE] px-5 py-3 text-xs font-bold text-[#05060B] shadow-[0_10px_30px_rgba(139,92,246,0.32)] transition hover:scale-[1.02]"
+              >
+                <ShoppingBag className="h-4 w-4" />
+                Browse Packages
+                <ArrowRight className="h-4 w-4" />
+              </a>
+              {!authenticated && (
+                <button
+                  type="button"
+                  onClick={onRequireAuth}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-5 py-3 text-xs font-semibold text-white transition hover:border-[#22D3EE]/60 hover:bg-white/[0.08]"
+                >
+                  Login / Register
+                </button>
+              )}
+            </div>
+
+            <div className="grid max-w-md grid-cols-3 gap-4 border-t border-white/10 pt-5">
+              <div>
+                <div className="font-display text-2xl font-bold text-white">9+</div>
+                <div className="text-[11px] text-[#94A3B8]">Live Clones</div>
+              </div>
+              <div className="border-l border-white/10 pl-4">
+                <div className="font-display text-2xl font-bold text-[#22D3EE]">320p</div>
+                <div className="text-[11px] text-[#94A3B8]">Eco AFK Mode</div>
+              </div>
+              <div className="border-l border-white/10 pl-4">
+                <div className="font-display text-2xl font-bold text-[#4ADE80]">24/7</div>
+                <div className="text-[11px] text-[#94A3B8]">Auto-Rejoin</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Right Floating Iridescent Bento Showcase */}
+          <div className="lg:col-span-5 anim-fade-up delay-2">
+            <div className="anim-float grid gap-3">
+              <div className="rounded-2xl border border-[#8B5CF6]/35 bg-gradient-to-br from-[#8B5CF6]/20 via-[#131726]/90 to-[#0B0D16]/95 p-5 shadow-[0_24px_60px_rgba(0,0,0,0.55)]">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#22C55E] animate-pulse" />
+                    <span className="font-display text-sm font-bold text-white">Live Dashboard</span>
+                  </div>
+                  <span className="rounded-full border border-[#22C55E]/40 bg-[#22C55E]/15 px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#86EFAC]">
+                    ECO ON
+                  </span>
+                </div>
+                <div className="mt-4 grid grid-cols-2 gap-2.5">
+                  {['#1 Roblox', '#2 Roblox', '#3 Roblox', '#4 Roblox'].map((slot) => (
+                    <div
+                      key={slot}
+                      className="rounded-xl border border-white/10 bg-[#06070B]/75 px-3 py-2.5"
+                    >
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-white">
+                        <span>{slot}</span>
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" />
+                      </div>
+                      <div className="mt-1 font-mono text-[9.5px] text-[#22D3EE]">
+                        320&times;180 &bull; AFK
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-2xl border border-white/10 bg-[#0D101B]/90 p-3.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#A78BFA]">
+                    Auto-Delta
+                  </div>
+                  <div className="mt-1 font-display text-sm font-bold text-white">
+                    Shared Key Sync
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-white/10 bg-[#0D101B]/90 p-3.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#22D3EE]">
+                    Root Ready
+                  </div>
+                  <div className="mt-1 font-display text-sm font-bold text-white">
+                    Tap to Expand HD
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div id="catalog" className="flex flex-wrap items-end justify-between gap-3 pt-1">
         <div>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#22C55E]/35 bg-[#22C55E]/10 px-3 py-1 text-[11px] font-semibold text-[#86EFAC]">
             <ShoppingBag className="h-3.5 w-3.5" />
             ReLife Store
           </span>
-          <h2 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
+          <h2 className="mt-2 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
             Products
           </h2>
           <p className="mt-1 text-xs text-[#94A3B8] sm:text-sm">
             Choose a package, complete payment, upload your receipt, and track your delivery inside Orders.
           </p>
         </div>
-        {!authenticated && (
-          <button
-            type="button"
-            onClick={onRequireAuth}
-            className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#22C55E] px-4 py-2.5 text-xs font-bold text-[#04060A] transition hover:bg-[#16A34A]"
-          >
-            Login / Register to Order
-          </button>
-        )}
       </div>
 
       {!storeOpen && (
@@ -199,7 +303,7 @@ export default function ProductsView({
             return (
               <div
                 key={p.id}
-                className="relife-card flex flex-col overflow-hidden rounded-2xl transition hover:border-[#22C55E]/40"
+                className="relife-card bento-hover flex flex-col overflow-hidden rounded-2xl"
               >
                 <div className="relative aspect-[16/9] w-full bg-[#070C14]">
                   {p.bannerImage ? (

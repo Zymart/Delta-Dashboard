@@ -412,7 +412,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => navigate('/login')}
-                  className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#22C55E] px-4 py-1.5 text-xs font-bold text-[#04060A] transition hover:bg-[#16A34A]"
+                  className="btn-shimmer inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-[#8B5CF6] to-[#22D3EE] px-4 py-1.5 text-xs font-bold text-[#05060B] shadow-[0_6px_20px_rgba(139,92,246,0.28)] transition hover:scale-[1.03]"
                 >
                   <LogIn className="h-3.5 w-3.5" />
                   Login / Register
