@@ -580,7 +580,7 @@ export default function AdminPanel() {
                         LOGIN LOCKED
                       </span>
                     )}
-                    <span className="rounded-full bg-white/[0.06] px-2 py-0.5 font-mono text-[10px] text-[#CBD5E1]">
+                    <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#CBD5E1]">
                       {u.keyCount} key(s)
                     </span>
                   </div>

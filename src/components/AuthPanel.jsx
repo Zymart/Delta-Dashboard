@@ -8,6 +8,7 @@ import {
   RefreshCw,
   CheckCircle2,
   LogOut,
+  AlertTriangle,
 } from 'lucide-react';
 
 export default function AuthPanel({
@@ -72,7 +73,9 @@ export default function AuthPanel({
         confirmPassword,
       });
       setResendCooldown(45);
-      setMsg(`Verification code sent to ${data.email}. Check your inbox or spam folder.`);
+      setMsg(
+        `Verification code sent to ${data.email}. If you don't see it in Recent / Inbox, check your Gmail Spam folder.`
+      );
       await onAuthChanged();
     } catch (ex) {
       setErr(ex.message);
@@ -102,7 +105,10 @@ export default function AuthPanel({
     try {
       const data = await postAccount({ action: 'resendCode', email });
       setResendCooldown(45);
-      setMsg(data.message || 'New code sent.');
+      setMsg(
+        data.message ||
+          'New code sent. Check your Gmail Spam / Junk folder if it does not show in Recent.'
+      );
     } catch (ex) {
       setErr(ex.message);
     }
@@ -125,7 +131,10 @@ export default function AuthPanel({
     e.preventDefault();
     try {
       const data = await postAccount({ action: 'forgotPassword', email });
-      setMsg(data.message || 'Reset link sent! Check your inbox.');
+      setMsg(
+        data.message ||
+          'Reset link sent! Check your Gmail Spam / Junk folder if you do not see it in Recent.'
+      );
     } catch (ex) {
       setErr(ex.message);
     }
@@ -336,6 +345,20 @@ export default function AuthPanel({
 
         {mode === 'verify_email' && (
           <form onSubmit={handleVerifyEmail} className="space-y-4">
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-400/45 bg-amber-500/10 px-3.5 py-3 text-xs leading-relaxed text-amber-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              <div>
+                <p className="font-bold text-amber-300">
+                  Don&apos;t see the code in Recent / Inbox?
+                </p>
+                <p className="mt-0.5 text-amber-100/90">
+                  Open Gmail &rarr; <strong>Spam / Junk</strong> folder to find your ReLife code.
+                  Tap <strong>&ldquo;Report not spam&rdquo;</strong> so future codes go straight to
+                  your Inbox.
+                </p>
+              </div>
+            </div>
+
             <div>
               <label className="text-xs font-semibold text-[#CBD5E1]">6-Digit Code</label>
               <input
@@ -414,6 +437,14 @@ export default function AuthPanel({
 
         {mode === 'forgot' && (
           <form onSubmit={handleForgot} className="space-y-3.5">
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-amber-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              <span>
+                If the reset email doesn&apos;t appear in Recent / Primary, check your Gmail{' '}
+                <strong>Spam / Junk</strong> folder and tap <strong>Report not spam</strong>.
+              </span>
+            </div>
+
             <div>
               <label className="text-xs font-semibold text-[#CBD5E1]">Gmail</label>
               <input

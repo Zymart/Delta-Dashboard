@@ -14,22 +14,36 @@ export function isMailerConfigured() {
   return hasResend || hasGmail;
 }
 
-export async function sendEmail({ to, subject, html, text }) {
+export async function sendEmail({ to, subject, html, text, replyTo }) {
   const resendKey = (process.env.RESEND_API_KEY || '').trim();
   const gmailUser = (process.env.GMAIL_SMTP_USER || '').trim();
   const gmailPass = (process.env.GMAIL_SMTP_APP_PASSWORD || '').replace(/\s+/g, '').trim();
   const fromAddr =
     (process.env.EMAIL_FROM || '').trim() ||
     (gmailUser ? `ReLife <${gmailUser}>` : 'ReLife <onboarding@resend.dev>');
+  const envReplyTo = (process.env.EMAIL_REPLY_TO || '').trim();
+  const resolvedReplyTo = replyTo || envReplyTo || gmailUser || undefined;
 
   if (resendKey) {
+    const payload = {
+      from: fromAddr,
+      to: [to],
+      subject,
+      html,
+      text,
+      headers: {
+        'X-Auto-Response-Suppress': 'OOF, AutoReply',
+      },
+    };
+    if (resolvedReplyTo) payload.reply_to = resolvedReplyTo;
+
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
         authorization: `Bearer ${resendKey}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify({ from: fromAddr, to: [to], subject, html, text }),
+      body: JSON.stringify(payload),
     });
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
@@ -43,11 +57,21 @@ export async function sendEmail({ to, subject, html, text }) {
       service: 'gmail',
       auth: { user: gmailUser, pass: gmailPass },
     });
-    await transporter.sendMail({ from: fromAddr, to, subject, html, text });
+    await transporter.sendMail({
+      from: fromAddr,
+      to,
+      replyTo: resolvedReplyTo,
+      subject,
+      html,
+      text,
+      headers: {
+        'X-Auto-Response-Suppress': 'OOF, AutoReply',
+      },
+    });
     return { ok: true, provider: 'gmail' };
   }
 
   throw new Error(
-    'EMAIL_NOT_CONFIGURED: Set GMAIL_SMTP_USER + GMAIL_SMTP_APP_PASSWORD (or RESEND_API_KEY) in Netlify Environment Variables.'
+    'EMAIL_NOT_CONFIGURED: Set RESEND_API_KEY + EMAIL_FROM (recommended) or GMAIL_SMTP_USER + GMAIL_SMTP_APP_PASSWORD in Environment Variables.'
   );
 }

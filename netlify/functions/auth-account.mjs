@@ -51,6 +51,47 @@ function isValidEmail(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) && email.length <= 160;
 }
 
+function buildVerificationEmailHtml(code) {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
+<body style="margin:0;padding:24px;background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;">
+    <tr>
+      <td style="padding:28px 28px 24px;">
+        <p style="margin:0 0 6px;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#16a34a;">ReLife Account</p>
+        <h1 style="margin:0 0 12px;font-size:20px;font-weight:700;color:#0f172a;">Verify your email address</h1>
+        <p style="margin:0 0 18px;font-size:14px;line-height:1.5;color:#475569;">Enter this 6-digit verification code on the ReLife website to finish setting up your account:</p>
+        <div style="margin:0 0 18px;padding:16px;text-align:center;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:10px;font-size:30px;font-weight:800;letter-spacing:8px;color:#0f172a;font-family:'Courier New',Courier,monospace;">${code}</div>
+        <p style="margin:0;font-size:12px;line-height:1.5;color:#64748b;">This code expires in 10 minutes. Never share it with anyone. If you did not request this email, you can safely ignore it.</p>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+function buildResetEmailHtml(resetUrl) {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
+<body style="margin:0;padding:24px;background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;">
+    <tr>
+      <td style="padding:28px 28px 24px;">
+        <p style="margin:0 0 6px;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#16a34a;">ReLife Account</p>
+        <h1 style="margin:0 0 12px;font-size:20px;font-weight:700;color:#0f172a;">Reset your password</h1>
+        <p style="margin:0 0 18px;font-size:14px;line-height:1.5;color:#475569;">Click the button below to choose a new password for your ReLife account. This single-use link expires in 15 minutes.</p>
+        <p style="margin:0 0 18px;"><a href="${resetUrl}" style="display:inline-block;padding:12px 22px;background:#16a34a;color:#ffffff;text-decoration:none;border-radius:8px;font-size:14px;font-weight:700;">Reset Password</a></p>
+        <p style="margin:0 0 10px;font-size:12px;line-height:1.5;color:#64748b;word-break:break-all;">Or copy and open this link: ${resetUrl}</p>
+        <p style="margin:0;font-size:12px;line-height:1.5;color:#64748b;">If you did not request a password reset, you can safely ignore this email.</p>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
 export default async (req) => {
   if (req.method !== 'POST') {
     return json({ error: 'METHOD_NOT_ALLOWED' }, 405);
@@ -120,14 +161,9 @@ export default async (req) => {
     try {
       await sendEmail({
         to: email,
-        subject: `ReLife Verification Code: ${code}`,
-        text: `Your ReLife verification code is: ${code}\n\nThis code expires in 10 minutes. If you did not register, ignore this email.`,
-        html: `<div style="font-family:sans-serif;background:#04060a;color:#f8fafc;padding:24px;border-radius:12px;">
-          <h2 style="color:#22c55e;margin:0 0 8px;">ReLife Email Verification</h2>
-          <p style="color:#94a3b8;font-size:14px;">Enter this 6-digit code to verify your account:</p>
-          <div style="font-size:32px;font-weight:800;letter-spacing:8px;color:#22c55e;margin:16px 0;font-family:monospace;">${code}</div>
-          <p style="color:#64748b;font-size:12px;">Expires in 10 minutes. Never share this code with anyone.</p>
-        </div>`,
+        subject: 'Your ReLife verification code',
+        text: `Your ReLife verification code is: ${code}\n\nThis code expires in 10 minutes. Never share it with anyone.\nIf you did not register for ReLife, you can ignore this email.`,
+        html: buildVerificationEmailHtml(code),
       });
     } catch (ex) {
       return json({ error: ex.message || 'Could not send verification email.' }, 500);
@@ -199,13 +235,9 @@ export default async (req) => {
     try {
       await sendEmail({
         to: account.email,
-        subject: `ReLife Verification Code: ${code}`,
-        text: `Your new ReLife verification code is: ${code} (expires in 10 minutes).`,
-        html: `<div style="font-family:sans-serif;background:#04060a;color:#f8fafc;padding:24px;border-radius:12px;">
-          <h2 style="color:#22c55e;margin:0 0 8px;">ReLife Email Verification</h2>
-          <div style="font-size:32px;font-weight:800;letter-spacing:8px;color:#22c55e;margin:16px 0;font-family:monospace;">${code}</div>
-          <p style="color:#64748b;font-size:12px;">Expires in 10 minutes.</p>
-        </div>`,
+        subject: 'Your ReLife verification code',
+        text: `Your new ReLife verification code is: ${code}\n\nThis code expires in 10 minutes. Never share it with anyone.`,
+        html: buildVerificationEmailHtml(code),
       });
     } catch (ex) {
       return json({ error: ex.message || 'Could not resend email.' }, 500);
@@ -216,7 +248,10 @@ export default async (req) => {
     account.verifyAttempts = 0;
     account.lastCodeSentAt = now;
     await saveAccount(store, account);
-    return json({ ok: true, message: 'A new 6-digit code was sent to your email.' });
+    return json({
+      ok: true,
+      message: 'A new 6-digit code was sent. Check your Gmail Spam / Junk folder if it is not in Recent.',
+    });
   }
 
   if (action === 'login') {
@@ -280,14 +315,9 @@ export default async (req) => {
         try {
           await sendEmail({
             to: account.email,
-            subject: 'Reset your ReLife Password',
+            subject: 'Reset your ReLife password',
             text: `Reset your ReLife password using this single-use link (expires in 15 minutes):\n${resetUrl}\n\nIf you did not request this, ignore this email.`,
-            html: `<div style="font-family:sans-serif;background:#04060a;color:#f8fafc;padding:24px;border-radius:12px;">
-              <h2 style="color:#22c55e;margin:0 0 10px;">Reset your ReLife Password</h2>
-              <p style="color:#94a3b8;font-size:14px;">Click the button below to set a new password (valid for 15 minutes):</p>
-              <a href="${resetUrl}" style="display:inline-block;margin:16px 0;padding:12px 22px;background:#22c55e;color:#04060a;text-decoration:none;border-radius:10px;font-weight:700;">Reset Password</a>
-              <p style="color:#64748b;font-size:11px;word-break:break-all;">Or open: ${resetUrl}</p>
-            </div>`,
+            html: buildResetEmailHtml(resetUrl),
           });
           await store.setJson(`pw_resets/${tokenHash}`, {
             accountId: account.id,
@@ -302,7 +332,11 @@ export default async (req) => {
       }
     }
     // Generic message prevents account enumeration
-    return json({ ok: true, message: 'If an account exists for that email, a password reset link has been sent.' });
+    return json({
+      ok: true,
+      message:
+        'If an account exists for that email, a password reset link has been sent. Check your Gmail Spam / Junk folder if you do not see it in Recent.',
+    });
   }
 
   if (action === 'resetPassword') {

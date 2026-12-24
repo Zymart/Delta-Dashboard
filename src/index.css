@@ -21,6 +21,8 @@ html, body {
 
 h1, h2, h3, .font-mono {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-feature-settings: 'zero' 1;
+  font-variant-numeric: slashed-zero;
 }
 
 .relife-canvas {
