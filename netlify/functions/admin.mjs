@@ -15,11 +15,15 @@ import {
 } from './lib/store.mjs';
 import { applyKeyTimeChange, sanitizeKeyForClient } from './lib/license-core.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
+import { storeIdFor } from './lib/identity.mjs';
 import {
   STAFF_PERMISSIONS,
   assignStaff,
+  assignVerifiedSeller,
   getAccess,
+  getVerifiedSellers,
   isStaffAccount,
+  isVerifiedSeller,
   ownerIds,
   setStaffPermissions,
   staffPermissions,
@@ -48,10 +52,21 @@ async function resolveAdminAuth(req, store) {
   return getAccess(store, session);
 }
 
-function sanitizeAccount(acc, role) {
+async function accountRole(store, acc) {
+  if (ownerIds(await getGlobalConfig(store)).has(String(acc.discordId))) return 'owner';
+  return (await isStaffAccount(store, acc.id)) ? 'staff' : 'member';
+}
+
+async function accountDetails(store, acc, role) {
+  const verified = await isVerifiedSeller(store, storeIdFor({ accountId: acc.id }));
+  return sanitizeAccount(acc, role, verified);
+}
+
+function sanitizeAccount(acc, role, verified) {
   return {
     id: acc.id,
     role,
+    isVerifiedSeller: verified,
     email: acc.email || '',
     emailVerified: Boolean(acc.emailVerified),
     discordId: acc.discordId || '',
@@ -87,14 +102,14 @@ export default (req) => handleAdmin(req, getLicenseStore());
 export async function handleAdmin(req, store) {
   const auth = await resolveAdminAuth(req, store);
   const can = (permission) => auth.permissions.includes(permission);
-  if (!auth.permissions.length) {
+  if (!['members', 'keys', 'products', 'orders'].some(can)) {
     return json({ error: 'FORBIDDEN', message: 'Administrative access required.' }, 403);
   }
 
   if (req.method === 'GET') {
     const url = new URL(req.url);
     const forceRefresh = url.searchParams.get('refresh') === '1';
-    const [records, config, githubLatestVersion, accounts, orders, staff, permissions] = await Promise.all([
+    const [records, config, githubLatestVersion, accounts, orders, staff, permissions, sellers] = await Promise.all([
       can('keys') ? getAllKeyRecords(store) : [],
       getGlobalConfig(store),
       auth.isOwner ? fetchGithubLatestAppVersion(forceRefresh) : '',
@@ -102,12 +117,13 @@ export async function handleAdmin(req, store) {
       can('orders') ? getAllOrders(store) : [],
       can('members') ? store.listJson('staff/') : [],
       auth.isOwner ? staffPermissions(store) : auth.permissions,
+      can('members') ? getVerifiedSellers(store) : new Set(),
     ]);
     const owners = ownerIds(config);
     const staffIds = new Set(staff.map((entry) => entry.accountId));
     const users = accounts.map((acc) => {
       const role = owners.has(String(acc.discordId)) ? 'owner' : staffIds.has(acc.id) ? 'staff' : 'member';
-      return sanitizeAccount(acc, role);
+      return sanitizeAccount(acc, role, sellers.has(storeIdFor({ accountId: acc.id })));
     });
     const hasNewerGithubVersion = Boolean(
       githubLatestVersion &&
@@ -160,6 +176,18 @@ export async function handleAdmin(req, store) {
       return json({ ok: true, staffPermissions: await setStaffPermissions(store, body.permissions) });
     }
 
+    if (action === 'setVerifiedSeller') {
+      if (typeof body.verified !== 'boolean') return json({ error: 'Choose whether to verify this seller.' }, 400);
+      const acc = await getAccountById(store, String(body.accountId || '').trim());
+      if (!acc) return json({ error: 'Account not found.' }, 404);
+      if (body.verified && (acc.banned || !acc.emailVerified || !acc.discordId)) {
+        return json({ error: 'Verified Sellers need an active account with verified email and linked Discord.' }, 400);
+      }
+      const role = await accountRole(store, acc);
+      await assignVerifiedSeller(store, acc.id, body.verified);
+      return json({ ok: true, user: sanitizeAccount(acc, role, body.verified) });
+    }
+
     if (action === 'setMemberRole') {
       if (!['staff', 'member'].includes(body.role)) {
         return json({ error: 'Choose Staff or Member.' }, 400);
@@ -173,7 +201,7 @@ export async function handleAdmin(req, store) {
         return json({ error: 'Staff need an active account with verified email and linked Discord.' }, 400);
       }
       await assignStaff(store, acc.id, body.role === 'staff');
-      return json({ ok: true, user: sanitizeAccount(acc, body.role) });
+      return json({ ok: true, user: await accountDetails(store, acc, body.role) });
     }
 
     const key = String(body?.key || '').trim().toUpperCase();
@@ -372,8 +400,7 @@ export async function handleAdmin(req, store) {
       if (acc.discordId && rootOwners.has(String(acc.discordId))) {
         return json({ error: 'Cannot ban or lock a primary Root Owner account.' }, 403);
       }
-      const role = ownerIds(await getGlobalConfig(store)).has(String(acc.discordId)) ? 'owner'
-        : await isStaffAccount(store, accountId) ? 'staff' : 'member';
+      const role = await accountRole(store, acc);
       if (!auth.isOwner && role !== 'member') {
         return json({ error: 'Staff can only moderate members.' }, 403);
       }
@@ -390,7 +417,7 @@ export async function handleAdmin(req, store) {
       }
       acc.updatedAt = new Date().toISOString();
       await saveAccount(store, acc);
-      return json({ ok: true, user: sanitizeAccount(acc, role) });
+      return json({ ok: true, user: await accountDetails(store, acc, role) });
     }
 
     if (action === 'updateConfig' || action === 'pushUpdateAll') {

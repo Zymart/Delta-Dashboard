@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleMarketplace } from '../netlify/functions/marketplace.mjs';
 import { signSession } from '../netlify/functions/lib/crypto.mjs';
+import { assignVerifiedSeller } from '../netlify/functions/lib/roles.mjs';
 import { createMemoryStore, getSessionSecret, saveAccount } from '../netlify/functions/lib/store.mjs';
 
 const origin = 'https://example.test';
 const endpoint = '/api/marketplace';
+const mine = endpoint + '?mine=1';
 const png =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 const shop = { action: 'saveStore', name: 'My store', description: 'Store bio' };
@@ -16,6 +18,7 @@ const item = {
   price: '123.45',
   stock: '5',
   banner: png,
+  paymentMethods: [{ label: 'GCash', details: 'private transfer instructions' }, { label: 'Maya' }],
   images: [png, png, png],
 };
 
@@ -121,6 +124,74 @@ test('only the publishing seller can change the shop, posts, or image references
   assert.deepEqual(await store.listJson('marketplace/media/'), []);
 });
 
+test('only the seller editor gets transfer instructions and no response contains sale IDs', async () => {
+  const store = createMemoryStore();
+  const a = await member(store, 'Dan');
+  const b = await member(store, 'Kim');
+  const { store: first } = await success(store, a, { ...shop, verified: true });
+  assert.equal(first.verified, false);
+  await success(store, b, shop);
+  await success(store, b, { ...item, paymentMethods: [{ label: 'PayPal' }] });
+  const { post } = await success(store, a, { ...item, sales: ['forged'] }, mine);
+  const key = 'marketplace/catalog/posts/' + post.id;
+  const stored = await store.getJson(key);
+  assert.deepEqual(stored.sales, []);
+  await store.setJson(key, { ...stored, sales: ['secret-sale-id'] });
+  assert.deepEqual(post.paymentMethods, [item.paymentMethods[0], { label: 'Maya', details: '' }]);
+  assert.equal('sales' in post, false);
+  const editor = await success(store, a, null, mine);
+  assert.deepEqual(editor.posts, [post]);
+  assert.deepEqual(editor.stores, [first]);
+  const other = await success(store, b, null, mine + '&storeId=' + first.id);
+  assert.equal(other.posts.length, 1);
+  assert.equal(other.posts[0].paymentMethods[0].label, 'PayPal');
+  assert.equal((await request(store, '', null, mine)).status, 401);
+  for (const cookie of ['', a, b]) {
+    const page = await success(store, cookie);
+    const publicPost = page.posts.find((entry) => entry.id === post.id);
+    assert.deepEqual(publicPost.paymentMethods, [{ label: 'GCash' }, { label: 'Maya' }]);
+    assert.doesNotMatch(JSON.stringify(page), /secret-sale-id|private transfer|details/);
+  }
+  const { post: edit } = await success(store, a, { ...post, action: 'savePost', price: 5 }, mine);
+  assert.equal('sales' in edit, false);
+  assert.deepEqual((await store.getJson(key)).sales, ['secret-sale-id']);
+  await assignVerifiedSeller(store, 'acc_Dan', true);
+  assert.equal((await success(store, a)).myStore.verified, true);
+  await assignVerifiedSeller(store, 'acc_Dan', false);
+  assert.equal((await success(store, a)).myStore.verified, false);
+});
+
+test('legacy posts remain visible and require payment methods to publish an edit', async () => {
+  const store = createMemoryStore();
+  const seller = await member(store, 'Dan');
+  await success(store, seller, shop);
+  const { post } = await success(store, seller, item);
+  const { paymentMethods, ...legacy } = post;
+  await store.setJson('marketplace/catalog/posts/' + post.id, legacy);
+  const page = await success(store);
+  assert.deepEqual(page.posts, [{ ...legacy, paymentMethods: [] }]);
+  assert.equal((await request(store, seller, { ...legacy, action: 'savePost' })).status, 400);
+  const edited = await success(store, seller, { ...legacy, action: 'savePost', paymentMethods });
+  assert.deepEqual(edited.post.paymentMethods, paymentMethods);
+});
+
+test('stale or concurrent edits and deletes never undo a purchase or remove the current images', async () => {
+  const store = createMemoryStore();
+  const seller = await member(store, 'Dan');
+  await success(store, seller, shop);
+  const { post } = await success(store, seller, item);
+  const previousMedia = await store.listJson('marketplace/media/');
+  const conflict = { ...store, compareJson: async () => false };
+  const edit = { ...item, id: post.id, updatedAt: post.updatedAt };
+  const remove = { action: 'deletePost', id: post.id, updatedAt: post.updatedAt };
+  for (const action of [edit, remove]) {
+    assert.equal((await request(conflict, seller, action)).status, 409);
+    assert.equal((await request(store, seller, { ...action, updatedAt: 'old' })).status, 409);
+  }
+  assert.deepEqual((await success(store)).posts, [post]);
+  assert.deepEqual(await store.listJson('marketplace/media/'), previousMedia);
+});
+
 test('session and store requirements are checked before marketplace writes', async () => {
   const store = createMemoryStore();
   assert.equal((await request(store, '', shop)).status, 401);
@@ -154,6 +225,12 @@ test('invalid prices, counts, text and media are rejected without partial upload
     { price: null },
     { price: 1.234 },
     { stock: 1.5 },
+    { paymentMethods: [] },
+    { paymentMethods: ['GCash'] },
+    { paymentMethods: [{ label: '  ' }] },
+    { paymentMethods: [{ label: 'GCash' }, { label: ' gcash ' }] },
+    { paymentMethods: [{ label: 'GCash', details: 'x'.repeat(501) }] },
+    { paymentMethods: Array.from({ length: 9 }, (_, i) => ({ label: String(i) })) },
     { banner: '' },
     { images: 'one' },
     { images: [png, png, png, png] },
@@ -169,7 +246,7 @@ test('invalid prices, counts, text and media are rejected without partial upload
   assert.deepEqual((await success(store)).posts, []);
 });
 
-test('concurrent creates persist independently and upload failure preserves the live post', async () => {
+test('concurrent creates persist independently and upload failure preserves the live post', async (t) => {
   const store = createMemoryStore();
   const a = await member(store, 'Dan');
   const b = await member(store, 'Kim');
@@ -183,10 +260,11 @@ test('concurrent creates persist independently and upload failure preserves the 
   assert.equal(page.posts.length, 3);
   assert.equal(page.stores.length, 2);
   const prev = await store.listJson('marketplace/media/');
+  t.mock.method(console, 'error', () => {});
   const fail = {
     ...store,
     async setJson(key, value) {
-      if (key.startsWith('marketplace/catalog/posts/')) throw new Error('Storage unavailable');
+      if (key.startsWith('marketplace/media/')) throw new Error('Storage unavailable');
       return store.setJson(key, value);
     },
   };

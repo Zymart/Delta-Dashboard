@@ -5,6 +5,7 @@ import authCallback from '../netlify/functions/auth-callback.mjs';
 import authDiscord from '../netlify/functions/auth-discord.mjs';
 import authLogout from '../netlify/functions/auth-logout.mjs';
 import clientEvents from '../netlify/functions/client-events.mjs';
+import deals from '../netlify/functions/deals.mjs';
 import config from '../netlify/functions/config.mjs';
 import marketplace from '../netlify/functions/marketplace.mjs';
 import me from '../netlify/functions/me.mjs';
@@ -22,6 +23,7 @@ const ROUTES = {
   'auth-logout': authLogout,
   'client-events': clientEvents,
   config,
+  deals,
   marketplace,
   me,
   orders,

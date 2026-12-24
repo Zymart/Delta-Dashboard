@@ -9,9 +9,9 @@ Run `npm test` for the Node tests and `npm run build` to generate `dist`.
 
 ## Owner and Staff
 
-In **Management → Members**, choose **Add role** on a verified member with a linked Discord account. Confirm **Add Staff role**. Choose **Remove role** to revoke it.
+In **Management → Members**, use **Add role** or **Edit roles** on a verified member with a linked Discord account. Owners can grant or revoke Staff and Verified Seller independently. Verified Seller lets buyers choose a direct transaction.
 
-**Management → Staff permissions** controls the shared Staff role. All permissions start off.
+**Management → Staff permissions** controls the shared Staff role. Midman starts enabled for new and existing staff. The other permissions keep their previous settings and default to off.
 
 | Permission | Access |
 |---|---|
@@ -19,12 +19,20 @@ In **Management → Members**, choose **Add role** on a verified member with a l
 | License keys | Create and manage standard keys including device resets |
 | Products | Manage official products and payment methods |
 | Orders | Review receipts and deliver other users’ orders |
+| Midman | Receive requests, claim transactions and moderate the chats you claim |
 
 The server checks access on each request. Only owners can assign Staff or change the permissions. Only primary owners can manage co-owners.
 
 ## Member stores
 
-Use **My store** to name a store and optionally add a description. One verified account owns one store. **New post** accepts one banner, up to three product images, a product name, PHP price, stock and description. Sellers can change the store and edit or delete their own posts. Browsing is public and includes the seller's Discord display name and username. Open a listing to see all images and visit the seller’s store. Marketplace listings have no payment or license workflow.
+Use **My store** to name a store and optionally add a description. One verified account owns one store. **New post** accepts one banner, up to three product images, a product name, PHP price, stock, description and payment methods. Sellers can edit or delete their own posts. Add a payment method to any older post to enable **Buy**. Visitors can see the seller’s Discord profile and payment method names. Transfer details appear only in an active transaction. Payments are arranged manually.
+
+## Transactions
+
+1. Choose **Buy** and select a quantity and payment method. Unverified sellers require a midman. For a Verified Seller, choose a direct deal or request a midman.
+2. Staff with Midman access can claim a request through notifications or **Transactions**. The buyer, seller and assigned midman can chat privately. Site owners can access and moderate conversations.
+3. After delivery and payment, the midman (or the seller on a direct deal) selects **Complete** or sends `/complete`. This deducts the quantity from the listing once. Opening a chat does not reserve stock.
+4. The buyer submits a midman vouch first, when applicable, then a seller vouch. These appear on **Midman vouches** and **Vouches**. The moderator can then close the transaction. Closing removes chat messages and payment instructions, keeping the transaction summary and public vouches.
 
 ## Deployment
 
@@ -34,4 +42,4 @@ Netlify uses `netlify.toml`. Vercel serves functions through `api/[fn].mjs`. Bot
 - Set a persistent random `SESSION_SECRET` and comma-separated `OWNER_DISCORD_IDS`.
 - Configure email with `RESEND_API_KEY` and `EMAIL_FROM`, or `GMAIL_SMTP_USER` and `GMAIL_SMTP_APP_PASSWORD`.
 - Keep `LICENSE_PRIVATE_KEY` for signed device verification. For a new install, `npm run gen-keys` generates a keypair. `ADMIN_API_SECRET` is optional and grants owner access to trusted server integrations.
-- Storage uses the existing Upstash Redis REST credentials, Supabase KV table, or Netlify Blobs, in that order. See [store.mjs](netlify/functions/lib/store.mjs) for the variables. The new records use `staff/`, `meta/staff_permissions` and `marketplace/` in the same store. No import is needed.
+- Storage uses the existing Upstash Redis REST credentials, Supabase KV table, or Netlify Blobs, in that order. See [store.mjs](netlify/functions/lib/store.mjs) for the variables. Roles use `staff/`, `meta/staff_permissions` and `seller-badges/`. Member listings and transactions use `marketplace/catalog/` and `marketplace/deals/` in the same store. No import is needed.

@@ -5,9 +5,12 @@ import { handleMe } from '../netlify/functions/me.mjs';
 import { handleOrders } from '../netlify/functions/orders.mjs';
 import { handleProducts } from '../netlify/functions/products.mjs';
 import { signSession } from '../netlify/functions/lib/crypto.mjs';
+import { storeIdFor } from '../netlify/functions/lib/identity.mjs';
+import { getVerifiedSellers, isVerifiedSeller } from '../netlify/functions/lib/roles.mjs';
 import { createMemoryStore, getSessionSecret } from '../netlify/functions/lib/store.mjs';
 
 const role = (accountId, role = 'staff') => ({ action: 'setMemberRole', accountId, role });
+const badge = (accountId, verified = true) => ({ action: 'setVerifiedSeller', accountId, verified });
 const configure = (...permissions) => ({ action: 'setStaffPermissions', permissions });
 const ban = (accountId) => ({ action: 'manageUser', accountId, subAction: 'ban' });
 
@@ -53,13 +56,13 @@ async function setup(t, ...permissions) {
   return { store, call, deny };
 }
 
-test('Staff starts with no rights. Changing permissions or removing Staff takes effect on existing sessions', async (t) => {
+test('Staff starts with Midman only. Changes take effect on existing sessions', async (t) => {
   const { call, deny } = await setup(t);
   const me = () => call('staff', null, handleMe);
   const initial = await me();
   assert.equal(initial.role, 'staff');
   assert.equal(initial.isOwner, false);
-  assert.deepEqual(initial.permissions, []);
+  assert.deepEqual(initial.permissions, ['midman']);
   assert.equal(initial.config.extraOwnerDiscordIds, undefined);
   await deny('member');
   await deny('staff');
@@ -80,6 +83,58 @@ test('Staff starts with no rights. Changing permissions or removing Staff takes 
   assert.equal((await me()).role, 'member');
   await deny('staff', ban('member'));
   assert.deepEqual((await call('peer', null, handleMe)).permissions, ['members']);
+});
+
+test('Legacy Staff gets Midman by default. Owners can disable it for current and future staff', async (t) => {
+  const { call, deny, store } = await setup(t);
+  const permissions = async (id) => (await call(id, null, handleMe)).permissions;
+  await store.setJson('meta/staff_permissions', ['orders', 'unknown']);
+  assert.deepEqual(await permissions('staff'), ['orders', 'midman']);
+  await store.setJson('meta/staff_permissions', []);
+  assert.deepEqual((await call('owner')).staffPermissions, ['midman']);
+  await deny('staff');
+  await call('owner', configure());
+  await call('owner', role('peer'));
+  assert.deepEqual(await permissions('staff'), []);
+  assert.deepEqual(await permissions('peer'), []);
+  assert.ok((await permissions('owner')).includes('midman'));
+  await call('owner', configure('midman'));
+  assert.deepEqual(await permissions('staff'), ['midman']);
+  assert.deepEqual(await permissions('peer'), ['midman']);
+  await deny('peer');
+  await deny('peer', ban('member'));
+});
+
+test('Only owners can grant and revoke Verified Seller, independently of Staff', async (t) => {
+  const { call, deny, store } = await setup(t, 'members');
+  const id = storeIdFor({ accountId: 'member' });
+  await deny('staff', badge('member'));
+  await deny('member', badge('member'));
+  await call('owner', badge('unverified'), handleAdmin, '', 400);
+  await call('owner', badge('member', 'false'), handleAdmin, '', 400);
+  await call('owner', badge('missing'), handleAdmin, '', 404);
+  assert.equal(await isVerifiedSeller(store, id), false);
+  const result = await call('owner', { ...badge('member'), storeId: 'untrusted' });
+  assert.equal(result.user.role, 'member');
+  assert.equal(result.user.isVerifiedSeller, true);
+  assert.deepEqual(await getVerifiedSellers(store), new Set([id]));
+  const me = await call('member', null, handleMe);
+  assert.equal(me.isVerifiedSeller, true);
+  assert.deepEqual(me.permissions, []);
+  await deny('member');
+  assert.ok((await call('owner')).users.find((u) => u.id === 'member').isVerifiedSeller);
+  assert.ok((await call('owner', role('member'))).user.isVerifiedSeller);
+  assert.ok((await call('owner', role('member', 'member'))).user.isVerifiedSeller);
+  await call('owner', role('member'));
+  await deny('staff', badge('member', false));
+  const revoked = await call('owner', badge('member', false));
+  assert.equal(revoked.user.role, 'staff');
+  assert.equal(revoked.user.isVerifiedSeller, false);
+  assert.equal((await call('member', null, handleMe)).isVerifiedSeller, false);
+  assert.equal(await isVerifiedSeller(store, id), false);
+  assert.deepEqual(await getVerifiedSellers(store), new Set());
+  await call('owner', ban('peer'));
+  await call('owner', badge('peer'), handleAdmin, '', 400);
 });
 
 test('Only owners can assign Staff and configure permissions. Staff moderation excludes owners and staff', async (t) => {

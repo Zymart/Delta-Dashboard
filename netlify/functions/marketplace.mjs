@@ -1,5 +1,7 @@
-import { randomCode, sha256Hex, validateImageDataUrl } from './lib/crypto.mjs';
+import { randomCode, validateImageDataUrl } from './lib/crypto.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
+import { storeIdFor } from './lib/identity.mjs';
+import { getVerifiedSellers, isVerifiedSeller } from './lib/roles.mjs';
 import { getLicenseStore } from './lib/store.mjs';
 
 // Separate metadata records prevent simultaneous posts from overwriting a shared feed.
@@ -19,12 +21,11 @@ class InputError extends Error {
   }
 }
 
-// An account keeps its shop if it reconnects Discord. Standalone Discord owners
-// can still publish without exposing account IDs, email addresses or session data.
-function storeIdFor(session) {
-  if (!session) return null;
-  const identity = session.accountId ? 'account/' + session.accountId : 'discord/' + session.discordId;
-  return sha256Hex('marketplace/' + identity).slice(0, 32);
+function requireSellerSession(session) {
+  if (!session) throw new InputError('Sign in to manage your store.', 401);
+  if (!session.isOwner && (!session.emailVerified || !session.discordConnected)) {
+    throw new InputError('Verify your email and connect Discord to manage a store.', 403);
+  }
 }
 
 function text(value, label, length, required = true) {
@@ -44,13 +45,59 @@ function amount(value, pattern, limit, message) {
   return Number(value);
 }
 
-async function browse(store, session) {
-  const catalog = await store.listJson(CATALOG);
-  const stores = catalog.filter((entry) => !entry.storeId);
+function paymentMethods(input) {
+  if (!Array.isArray(input) || !input.length || input.length > 8) {
+    throw new InputError('Add between 1 and 8 payment methods.');
+  }
+  const labels = new Set();
+  return input.map((method) => {
+    const label = text(method?.label, 'Payment method', 60);
+    const key = label.toLowerCase().replace(/\s+/g, ' ');
+    if (labels.has(key)) throw new InputError('Use a different name for each payment method.');
+    labels.add(key);
+    return { label, details: text(method.details ?? '', 'Transfer details', 500, false) };
+  });
+}
+
+// A catalog response never contains transaction IDs. Only the authenticated
+// seller's private editor receives transfer instructions for that seller's posts.
+function clientPost(post, privateStoreId) {
+  const { id, storeId, name, price, stock, description, banner, images, createdAt, updatedAt } = post;
+  return {
+    id,
+    storeId,
+    name,
+    price,
+    stock,
+    description,
+    banner,
+    images,
+    createdAt,
+    updatedAt,
+    paymentMethods: (post.paymentMethods || []).map(({ label, details }) =>
+      privateStoreId && privateStoreId === storeId ? { label, details } : { label },
+    ),
+  };
+}
+
+async function browse(store, session, mine) {
+  if (mine) requireSellerSession(session);
+  const ownId = session ? storeIdFor(session) : null;
+  const [catalog, verified] = await Promise.all([store.listJson(CATALOG), getVerifiedSellers(store)]);
+  const stores = catalog
+    .filter((entry) => !entry.storeId && (!mine || entry.id === ownId))
+    .map(({ id, name, description, owner, username }) => ({
+      id,
+      name,
+      description,
+      owner,
+      username,
+      verified: verified.has(id),
+    }));
   const posts = catalog
-    .filter((entry) => entry.storeId)
+    .filter((entry) => entry.storeId && (!mine || entry.storeId === ownId))
+    .map((entry) => clientPost(entry, mine ? ownId : null))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const ownId = storeIdFor(session);
   return json({ stores, posts, myStore: stores.find((s) => s.id === ownId) || null });
 }
 
@@ -66,8 +113,9 @@ async function saveStore(store, session, id, body) {
     owner: displayName || username || 'Seller',
     username: username || '',
   };
+  const verified = await isVerifiedSeller(store, id);
   await store.setJson(STORE + id, shop);
-  return json({ ok: true, store: shop });
+  return json({ ok: true, store: { ...shop, verified } });
 }
 
 async function readImage(store, id) {
@@ -108,20 +156,22 @@ async function discardMedia(store, urls) {
     console.warn('Marketplace image cleanup failed.');
 }
 
-async function changePost(store, storeId, body) {
+async function changePost(store, storeId, body, mine) {
   if (!(await store.getJson(STORE + storeId))) throw new InputError('Create your store first.', 403);
 
   const deleting = body.action === 'deletePost';
+  const conflict = () => new InputError('This post has changed. Refresh and try again.', 409);
   let existing = null;
   if (deleting || body.id) {
     if (typeof body.id !== 'string' || !ID.test(body.id)) throw new InputError('Invalid post ID.');
     existing = await store.getJson(POST + body.id);
     if (!existing) throw new InputError('This post no longer exists.', 404);
     if (existing.storeId !== storeId) throw new InputError('You can only change your own posts.', 403);
+    if (body.updatedAt !== undefined && existing.updatedAt !== body.updatedAt) throw conflict();
   }
   const previous = existing ? [existing.banner, ...existing.images] : [];
   if (deleting) {
-    await store.deleteKey(POST + existing.id);
+    if (!(await store.compareJson(POST + existing.id, existing, null))) throw conflict();
     await discardMedia(store, previous);
     return json({ ok: true });
   }
@@ -130,7 +180,7 @@ async function changePost(store, storeId, body) {
   if (!Array.isArray(images) || images.length > 3) throw new InputError('Choose up to 3 product images.');
   if (!body.banner) throw new InputError('Choose a product banner.');
   const uploads = [];
-  const now = new Date().toISOString();
+  const now = new Date(Math.max(Date.now(), (Date.parse(existing?.updatedAt) || 0) + 1)).toISOString();
   const post = {
     id: existing?.id || newId(),
     storeId,
@@ -138,6 +188,8 @@ async function changePost(store, storeId, body) {
     price: amount(body.price, /^\d+(\.\d{1,2})?$/, 99999999.99, 'Enter a price from ₱0 to ₱99,999,999.99.'),
     stock: amount(body.stock, /^\d+$/, 999999, 'Enter a whole stock count from 0 to 999,999.'),
     description: text(body.description, 'Description', 3000),
+    paymentMethods: paymentMethods(body.paymentMethods),
+    sales: existing?.sales || [],
     banner: prepareImage(body.banner, previous, uploads),
     images: images.map((value) => prepareImage(value, previous, uploads)),
     createdAt: existing?.createdAt || now,
@@ -149,7 +201,11 @@ async function changePost(store, storeId, body) {
     const writes = await Promise.allSettled(uploads.map(({ id, data }) => store.setJson(MEDIA + id, data)));
     const failed = writes.find((result) => result.status === 'rejected');
     if (failed) throw failed.reason;
-    await store.setJson(POST + post.id, post);
+    if (existing) {
+      if (!(await store.compareJson(POST + post.id, existing, post))) throw conflict();
+    } else {
+      await store.setJson(POST + post.id, post);
+    }
   } catch (error) {
     await discardMedia(
       store,
@@ -163,23 +219,22 @@ async function changePost(store, storeId, body) {
     store,
     previous.filter((url) => !keep.has(url)),
   );
-  return json({ ok: true, post });
+  return json({ ok: true, post: clientPost(post, mine ? storeId : null) });
 }
 
 export async function handleMarketplace(req, store) {
   try {
+    const params = new URL(req.url).searchParams;
+    const mine = params.get('mine') === '1';
     if (req.method === 'GET') {
-      const image = new URL(req.url).searchParams.get('image');
+      const image = params.get('image');
       if (image !== null) return await readImage(store, image);
-      return await browse(store, await resolveVerifiedSession(req, store));
+      return await browse(store, await resolveVerifiedSession(req, store), mine);
     }
     if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405, { allow: 'GET, POST' });
 
     const session = await resolveVerifiedSession(req, store);
-    if (!session) throw new InputError('Sign in to manage your store.', 401);
-    if (!session.isOwner && (!session.emailVerified || !session.discordConnected)) {
-      throw new InputError('Verify your email and connect Discord to manage a store.', 403);
-    }
+    requireSellerSession(session);
     if (!session.isOwner && (await store.getJson('meta/global_config'))?.maintenanceMode) {
       throw new InputError('The site is under maintenance. Please try again later.', 503);
     }
@@ -191,7 +246,7 @@ export async function handleMarketplace(req, store) {
     const storeId = storeIdFor(session);
     if (body.action === 'saveStore') return await saveStore(store, session, storeId, body);
     if (body.action === 'savePost' || body.action === 'deletePost')
-      return await changePost(store, storeId, body);
+      return await changePost(store, storeId, body, mine);
     throw new InputError('Unknown marketplace action.');
   } catch (error) {
     if (error instanceof InputError) return json({ error: error.message }, error.status);

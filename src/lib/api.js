@@ -8,6 +8,8 @@ export async function request(endpoint, body, signal) {
   });
   const data = await response.json().catch(() => null);
   if (!data || !response.ok)
-    throw new Error(data?.message || data?.error || 'Service unavailable. Please try again.');
+    throw Object.assign(new Error(data?.message || data?.error || 'Service unavailable. Please try again.'), {
+      status: response.status,
+    });
   return data;
 }

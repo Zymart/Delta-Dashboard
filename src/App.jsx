@@ -7,6 +7,9 @@ import {
   KeyRound,
   LogOut,
   Menu,
+  MessagesSquare,
+  Star,
+  ShieldCheck,
   Package,
   PanelLeft,
   ReceiptText,
@@ -24,12 +27,18 @@ import NotificationsPanel from './components/NotificationsPanel.jsx';
 import AuthPanel from './components/AuthPanel.jsx';
 import Marketplace from './components/Marketplace.jsx';
 import Keys from './components/Keys.jsx';
+import Transactions from './components/Transactions.jsx';
+import Vouches from './components/Vouches.jsx';
+import { useDeals, DealAlerts } from './components/DealAlerts.jsx';
 import { request } from './lib/api.js';
 
 const pages = {
   '/products': ['Products', Package, 'Explore'],
   '/marketplace': ['Marketplace', ShoppingBag, 'Explore'],
+  '/vouches': ['Vouches', Star, 'Explore'],
+  '/midman-vouches': ['Midman vouches', ShieldCheck, 'Explore'],
   '/my-store': ['My store', Store, 'Account'],
+  '/transactions': ['Transactions', MessagesSquare, 'Account'],
   '/orders': ['My orders', ReceiptText, 'Account'],
   '/keys': ['My keys', KeyRound, 'Account'],
   '/notifications': ['Notifications', Bell, 'Account'],
@@ -52,6 +61,7 @@ function currentPath() {
 
 export default function App() {
   const [path, setPath] = useState(currentPath);
+  const [dealId, setDealId] = useState(() => new URLSearchParams(location.search).get('id'));
   const [state, setState] = useState(null);
   const [products, setProducts] = useState(null);
   const [orders, setOrders] = useState(null);
@@ -65,6 +75,7 @@ export default function App() {
   const navigate = useCallback((target) => {
     if (location.pathname + location.search !== target) history.pushState({}, '', target);
     setPath(currentPath());
+    setDealId(new URLSearchParams(location.search).get('id'));
     setSidebar(false);
     setError('');
     setNotice('');
@@ -114,6 +125,12 @@ export default function App() {
     config = {},
   } = state || {};
   const ready = authenticated && (isOwner || (emailVerified && discordConnected));
+  const { deals, alerts, refresh, dealError } = useDeals(
+    ready && (user?.accountId || user?.id),
+    path,
+    dealId,
+  );
+  const openDeal = (id) => navigate('/transactions' + (id ? '?id=' + encodeURIComponent(id) : ''));
   const setup = authenticated && !ready && path !== '/reset-password';
   const allowProducts = isOwner || permissions.some((p) => ['orders', 'products'].includes(p));
   const allowManagement = isOwner || permissions.some((p) => ['members', 'keys'].includes(p));
@@ -124,14 +141,16 @@ export default function App() {
   };
   const [title, , section] = pages[path] || ['Account'];
   const name = user?.globalName || user?.username || user?.email || 'Account';
-  const unread = notifications.filter(
-    (n) =>
-      ['delta_key_needed', 'app_login_code'].includes(n.type) &&
-      !n.resolved &&
-      (!n.expiresAt || Date.parse(n.expiresAt) > Date.now()),
-  ).length;
+  const unread =
+    notifications.filter(
+      (n) =>
+        ['delta_key_needed', 'app_login_code'].includes(n.type) &&
+        !n.resolved &&
+        (!n.expiresAt || Date.parse(n.expiresAt) > Date.now()),
+    ).length + alerts.length;
   const counts = {
     '/notifications': unread,
+    '/transactions': alerts.length,
     '/orders': orders?.filter((o) => o.status === 'pending').length,
   };
   const login = () => navigate('/login?next=' + encodeURIComponent(path));
@@ -151,6 +170,7 @@ export default function App() {
     }
     const pop = () => {
       setPath(currentPath());
+      setDealId(new URLSearchParams(location.search).get('id'));
       setSidebar(false);
       setNotice('');
       setError('');
@@ -308,12 +328,34 @@ export default function App() {
         </section>
       );
     switch (path) {
+      case '/vouches':
+      case '/midman-vouches':
+        return <Vouches key={path} midman={path === '/midman-vouches'} />;
+      case '/transactions':
+        return (
+          <>
+            {dealError && (
+              <div role="alert" className="notice error">
+                {dealError}
+                <button onClick={refresh}>Retry</button>
+              </div>
+            )}
+            <Transactions
+              key={user.accountId || user.id}
+              deals={deals}
+              refresh={refresh}
+              selectedId={dealId}
+              onSelect={openDeal}
+            />
+          </>
+        );
       case '/marketplace':
       case '/my-store':
         return (
           <Marketplace
             key={user?.accountId || user?.id || 'guest'}
             mine={path === '/my-store'}
+            onDeal={openDeal}
             authenticated={ready}
             navigate={navigate}
           />
@@ -336,7 +378,11 @@ export default function App() {
           <NotificationsPanel
             notifications={notifications}
             pendingDeltaKeyQueued={state.pendingDeltaKeyQueued}
-            onRefresh={loadSession}
+            onRefresh={() => Promise.all([loadSession(), refresh()])}
+            dealAlerts={
+              alerts.length ? <DealAlerts alerts={alerts} openDeal={openDeal} refresh={refresh} /> : null
+            }
+            dealError={dealError}
           />
         );
       case '/admin/products':

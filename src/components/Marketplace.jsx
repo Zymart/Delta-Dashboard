@@ -2,17 +2,21 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpDown,
+  BadgeCheck,
   Check,
   ChevronDown,
   Copy,
   ImagePlus,
   LayoutGrid,
   List,
+  Minus,
   Pencil,
   Plus,
   Search,
   ShoppingBag,
   Store,
+  TriangleAlert,
+  UserRoundPlus,
   Trash2,
   X,
 } from 'lucide-react';
@@ -36,6 +40,11 @@ function Seller({ store }) {
         {store.owner[0].toUpperCase()}
       </span>
       <span className="truncate">{store.owner}</span>
+      {store.verified && (
+        <span role="img" title="Verified seller" aria-label="Verified seller">
+          <BadgeCheck size={17} className="fill-sky-400 text-[#101115]" aria-hidden="true" />
+        </span>
+      )}
     </span>
   );
 }
@@ -118,9 +127,121 @@ async function prepare(file) {
   throw Error('Choose a smaller image.');
 }
 
+function PaymentMethods({ methods, onChange }) {
+  const addInput = useRef(null);
+  const previousCount = useRef(methods.length);
+  useEffect(() => {
+    if (methods.length > previousCount.current) {
+      addInput.current?.focus();
+      addInput.current?.scrollIntoView({ block: 'center' });
+    }
+    previousCount.current = methods.length;
+  }, [methods.length]);
+  const update = (index, field, value) =>
+    onChange(methods.map((method, i) => (index === i ? { ...method, [field]: value } : method)));
+
+  return (
+    <fieldset className="min-w-0 border-t border-white/10 pt-4">
+      <div className="bar">
+        <h3 className="text-sm font-semibold">Payment methods</h3>
+        {methods.length < 8 && (
+          <button
+            type="button"
+            className="link min-h-9"
+            onClick={() => onChange([...methods, { label: '', details: '' }])}
+          >
+            <Plus size={16} /> Add method
+          </button>
+        )}
+      </div>
+      <p className="muted text-xs leading-5">
+        Only method names are public. Transfer details appear in the private deal chat.
+      </p>
+      <datalist id="payment-options">
+        {['GCash', 'Maya', 'PayPal', 'Bank transfer'].map((label) => (
+          <option key={label} value={label} />
+        ))}
+      </datalist>
+      {methods.map((method, index) => (
+        <div key={index} className="mt-3 flex items-start gap-2">
+          <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[1fr_2fr] sm:gap-3">
+            <label>
+              Method {index + 1}
+              <input
+                ref={index === methods.length - 1 ? addInput : null}
+                className="field"
+                list="payment-options"
+                placeholder="e.g. GCash"
+                autoComplete="off"
+                maxLength={60}
+                required
+                value={method.label}
+                onChange={(e) => update(index, 'label', e.target.value)}
+              />
+            </label>
+            <label>
+              Transfer details <span className="muted">(optional)</span>
+              <textarea
+                className="field"
+                rows={1}
+                autoComplete="off"
+                placeholder="Account name, number or instructions"
+                maxLength={500}
+                value={method.details || ''}
+                onChange={(e) => update(index, 'details', e.target.value)}
+              />
+            </label>
+          </div>
+          {methods.length > 1 && (
+            <button
+              type="button"
+              aria-label={'Remove payment method ' + (index + 1)}
+              className="icon-btn mt-7"
+              onClick={() => onChange(methods.filter((_, i) => i !== index))}
+            >
+              <X size={17} />
+            </button>
+          )}
+        </div>
+      ))}
+    </fieldset>
+  );
+}
+
+// A seller can also open the editor from the public storefront. Always load
+// their private copy before editing so an update cannot erase hidden details.
+function PrivateEditor({ id, save, cancel }) {
+  const [post, setPost] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    request('marketplace?mine=1', null, controller.signal)
+      .then(({ posts }) => {
+        const entry = posts.find((p) => p.id === id);
+        if (!entry) throw Error('This post is unavailable.');
+        setPost(entry);
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) setError(err.message);
+      });
+    return () => controller.abort();
+  }, [id]);
+  if (post) return <PostForm post={post} save={save} cancel={cancel} />;
+  return (
+    <Dialog title="Edit post" close={cancel}>
+      <p role="status" className="editor">
+        {error || 'Loading post…'}
+      </p>
+    </Dialog>
+  );
+}
+
 function PostForm({ post, save, cancel }) {
   const [banner, setBanner] = useState(post?.banner || '');
   const [images, setImages] = useState(post?.images || []);
+  const [methods, setMethods] = useState(
+    post?.paymentMethods?.length ? post.paymentMethods : [{ label: '', details: '' }],
+  );
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [deleting, confirmDelete] = useState(false);
@@ -128,7 +249,7 @@ function PostForm({ post, save, cancel }) {
   const bannerPicker = useRef(null);
   const galleryPicker = useRef(null);
   useEffect(() => {
-    if (error) warning.current?.scrollIntoView({ block: 'nearest' });
+    if (error) warning.current?.scrollIntoView({ block: 'center' });
   }, [error]);
   async function pick(e, cover) {
     const files = Array.from(e.target.files);
@@ -166,15 +287,17 @@ function PostForm({ post, save, cancel }) {
     try {
       await save(
         deleting
-          ? { action: 'deletePost', id: post.id }
+          ? { action: 'deletePost', id: post.id, updatedAt: post.updatedAt }
           : {
               action: 'savePost',
               id: post?.id,
+              updatedAt: post?.updatedAt,
               ...fields,
               price: Number(fields.price),
               stock: Number(fields.stock),
               banner,
               images,
+              paymentMethods: methods,
             },
       );
     } catch (err) {
@@ -184,7 +307,7 @@ function PostForm({ post, save, cancel }) {
   }
   return (
     <Dialog title={post ? 'Edit post' : 'New post'} close={cancel} wide busy={!!busy}>
-      <form className="editor" onSubmit={submit}>
+      <form className="editor pb-0! [&_.field]:scroll-mb-28" onSubmit={submit}>
         <div className="post-columns">
           <div className="space-y-4">
             <div>
@@ -304,13 +427,14 @@ function PostForm({ post, save, cancel }) {
             </label>
           </div>
         </div>
+        <PaymentMethods methods={methods} onChange={setMethods} />
         {error && (
           <p role="alert" ref={warning} className="error">
             {error}
           </p>
         )}
         {deleting ? (
-          <div className="form-actions">
+          <div className="form-actions sticky bottom-0 bg-[var(--panel)] pb-4">
             <span className="mr-auto">Delete this post permanently?</span>
             <button className="btn" type="button" onClick={() => confirmDelete(false)} disabled={!!busy}>
               Keep post
@@ -320,7 +444,7 @@ function PostForm({ post, save, cancel }) {
             </button>
           </div>
         ) : (
-          <div className="form-actions">
+          <div className="form-actions sticky bottom-0 bg-[var(--panel)] pb-4">
             {post && (
               <button
                 type="button"
@@ -345,7 +469,140 @@ function PostForm({ post, save, cancel }) {
   );
 }
 
-function Details({ post, store, close, visit, edit }) {
+function Buy({ post, store, cancel, onDeal }) {
+  const [quantity, setQuantity] = useState('1');
+  const [methodIndex, setMethodIndex] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const count = Number(quantity);
+  const valid = Number.isInteger(count) && count > 0 && count <= post.stock;
+
+  async function submit(event) {
+    event.preventDefault();
+    if (!valid || busy) return;
+    const midman = !store.verified || event.nativeEvent.submitter?.value === 'midman';
+    setBusy(true);
+    setError('');
+    try {
+      const { deal } = await request('deals', {
+        action: 'buy',
+        postId: post.id,
+        quantity: count,
+        methodIndex,
+        midman,
+        updatedAt: post.updatedAt,
+      });
+      onDeal(deal.id);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog title="Buy product" close={cancel} busy={busy}>
+      <form className="editor" onSubmit={submit}>
+        <div className="flex items-center gap-3">
+          <img className="h-16 w-20 rounded-lg object-cover" src={post.banner} alt="" />
+          <div className="min-w-0 space-y-1">
+            <h3 className="text-base font-semibold">{post.name}</h3>
+            <Seller store={store} />
+          </div>
+        </div>
+        {!store.verified && (
+          <div
+            role="alert"
+            className="flex gap-3 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-amber-200"
+          >
+            <TriangleAlert size={18} />
+            <div className="space-y-1">
+              <p className="font-semibold">This seller isn’t verified.</p>
+              <p className="font-normal leading-5">Would you like to call a midman?</p>
+            </div>
+          </div>
+        )}
+        <div className="bar">
+          <div>
+            <label htmlFor="quantity">Quantity</label>
+            <span className="muted">{pesos.format(post.price)} each</span>
+          </div>
+          <div className="flex items-center gap-1 rounded-xl border border-white/10">
+            <button
+              type="button"
+              aria-label="Decrease quantity"
+              className="icon-btn"
+              disabled={busy || count <= 1}
+              onClick={() => setQuantity(String(count - 1))}
+            >
+              <Minus size={16} />
+            </button>
+            <input
+              id="quantity"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={post.stock}
+              step={1}
+              className="w-20 text-center text-base tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+              required
+              value={quantity}
+              disabled={busy}
+              onChange={(e) => setQuantity(e.target.value)}
+            />
+            <button
+              type="button"
+              aria-label="Increase quantity"
+              className="icon-btn"
+              disabled={busy || count >= post.stock}
+              onClick={() => setQuantity(String(count + 1))}
+            >
+              <Plus size={16} />
+            </button>
+          </div>
+        </div>
+        <label>
+          Payment method
+          <select
+            className="field"
+            value={methodIndex}
+            disabled={busy}
+            onChange={(e) => setMethodIndex(Number(e.target.value))}
+          >
+            {post.paymentMethods.map(({ label }, i) => (
+              <option key={i} value={i}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="bar">
+          <span>Total</span>
+          <b className="price">{valid ? pesos.format((Math.round(post.price * 100) * count) / 100) : '—'}</b>
+        </div>
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        <div className="form-actions">
+          <button className="link mr-auto min-h-10" type="button" disabled={busy} onClick={cancel}>
+            Cancel
+          </button>
+          <button className={store.verified ? 'btn' : 'btn primary'} value="midman" disabled={!valid || busy}>
+            <UserRoundPlus size={16} /> Call midman
+          </button>
+          {store.verified && (
+            <button className="btn primary" value="direct" disabled={!valid || busy}>
+              Buy now
+            </button>
+          )}
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function Details({ post, store, close, visit, edit, buy, authenticated }) {
   const [current, select] = useState(0);
   const [copied, setCopied] = useState(false);
   const [zoom, setZoom] = useState(false);
@@ -383,6 +640,16 @@ function Details({ post, store, close, visit, edit }) {
             <Stock value={post.stock} />
           </div>
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-300">{post.description}</p>
+          {post.paymentMethods.length ? (
+            <p className="text-sm">
+              <span className="muted">Accepts </span>
+              {post.paymentMethods.map(({ label }) => label).join(', ')}
+            </p>
+          ) : (
+            <p className="muted text-sm">
+              {edit ? 'Add a payment method to enable purchases.' : 'No payment methods yet.'}
+            </p>
+          )}
           <div className="bar border-t border-white/10 pt-4">
             <Seller store={store} />
             {store.username && (
@@ -408,10 +675,25 @@ function Details({ post, store, close, visit, edit }) {
               <Store size={17} />
               <span className="truncate">{store.name}</span>
             </button>
-            {edit && (
+            {edit ? (
               <button className="btn primary" onClick={edit}>
                 <Pencil size={16} />
                 Edit post
+              </button>
+            ) : (
+              <button
+                className="btn primary"
+                onClick={buy}
+                disabled={!post.stock || !post.paymentMethods.length}
+              >
+                <ShoppingBag size={16} />
+                {!post.stock
+                  ? 'Sold out'
+                  : !post.paymentMethods.length
+                    ? 'Unavailable'
+                    : authenticated
+                      ? 'Buy'
+                      : 'Sign in to buy'}
               </button>
             )}
           </div>
@@ -421,7 +703,13 @@ function Details({ post, store, close, visit, edit }) {
   );
 }
 
-export default function Marketplace({ mine, authenticated, navigate }) {
+export default function Marketplace(props) {
+  // Reset the editor's private records and in-flight state when leaving My store.
+  return <Catalog key={props.mine ? 'mine' : 'public'} {...props} />;
+}
+
+function Catalog({ mine, authenticated, navigate, onDeal }) {
+  const endpoint = mine ? 'marketplace?mine=1' : 'marketplace';
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [modal, open] = useState(null);
@@ -434,7 +722,7 @@ export default function Marketplace({ mine, authenticated, navigate }) {
   async function load() {
     const id = ++version.current;
     try {
-      const next = await request('marketplace');
+      const next = await request(endpoint);
       if (id === version.current) {
         setData(next);
         setError('');
@@ -453,20 +741,14 @@ export default function Marketplace({ mine, authenticated, navigate }) {
       version.current++;
       window.removeEventListener('focus', refresh);
     };
-  }, []);
+  }, [endpoint]);
   function reset() {
     search('');
     filter(false);
     order('Newest');
   }
-  useEffect(() => {
-    reset();
-    visit('');
-    open(null);
-  }, [mine]);
-
   async function save(payload) {
-    const { store, post } = await request('marketplace', payload);
+    const { store, post } = await request(endpoint, payload);
     version.current++;
     setData((prev) => {
       if (store)
@@ -670,12 +952,29 @@ export default function Marketplace({ mine, authenticated, navigate }) {
           <StoreForm store={myStore} cancel={close} save={save} />
         </Dialog>
       )}
-      {modal?.type === 'post' && <PostForm post={selected} cancel={close} save={save} />}
+      {modal?.type === 'post' &&
+        (selected && !mine ? (
+          <PrivateEditor id={selected.id} cancel={close} save={save} />
+        ) : (
+          <PostForm post={selected} cancel={close} save={save} />
+        ))}
+      {modal?.type === 'buy' && authenticated && myStore?.id !== selected.storeId && (
+        <Buy
+          post={selected}
+          store={byId.get(selected.storeId)}
+          cancel={() => open({ type: 'detail', post: selected })}
+          onDeal={onDeal}
+        />
+      )}
       {modal?.type === 'detail' && (
         <Details
           post={selected}
           store={byId.get(selected.storeId)}
           close={close}
+          authenticated={authenticated}
+          buy={() =>
+            authenticated ? open({ type: 'buy', post: selected }) : navigate('/login?next=/marketplace')
+          }
           visit={() => {
             close();
             reset();

@@ -8,7 +8,8 @@ import {
 import { sanitizeKeyForClient } from './lib/license-core.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
 import { isMailerConfigured } from './lib/mailer.mjs';
-import { getAccess, publicConfig } from './lib/roles.mjs';
+import { getAccess, isVerifiedSeller, publicConfig } from './lib/roles.mjs';
+import { storeIdFor } from './lib/identity.mjs';
 
 export default (req) => handleMe(req, getLicenseStore());
 
@@ -143,6 +144,10 @@ export async function handleMe(req, store) {
 
   const sanitizedKeys = rawKeys.map(sanitizeKeyForClient);
   const primaryKey = sanitizedKeys[0] || null;
+  const [access, verified] = await Promise.all([
+    getAccess(store, session),
+    isVerifiedSeller(store, storeIdFor(session)),
+  ]);
 
   return json({
     authenticated: true,
@@ -151,7 +156,8 @@ export async function handleMe(req, store) {
     onboardingComplete: session.emailVerified && session.discordConnected,
     oauthConfigured,
     mailerConfigured,
-    ...await getAccess(store, session),
+    ...access,
+    isVerifiedSeller: verified,
     redeemedKey,
     user: {
       accountId: session.accountId,

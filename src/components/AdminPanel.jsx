@@ -47,7 +47,7 @@ export default function AdminPanel({ isOwner, permissions = [] }) {
     try {
       const result = await request('admin', body);
       setNotice(message || 'Updated ' + result.updated + ' keys.');
-      if (body.action === 'setMemberRole') {
+      if (body.action === 'setMemberRole' || body.action === 'setVerifiedSeller') {
         setData((prev) => ({
           ...prev,
           users: prev.users.map((u) => (u.id === body.accountId ? result.user : u)),

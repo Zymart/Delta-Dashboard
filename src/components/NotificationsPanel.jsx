@@ -179,7 +179,13 @@ function Notification({ item, onRefresh }) {
   );
 }
 
-export default function NotificationsPanel({ notifications = [], pendingDeltaKeyQueued = false, onRefresh }) {
+export default function NotificationsPanel({
+  notifications = [],
+  pendingDeltaKeyQueued = false,
+  onRefresh,
+  dealAlerts,
+  dealError,
+}) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -228,7 +234,7 @@ export default function NotificationsPanel({ notifications = [], pendingDeltaKey
               disabled={busy}
               className={'cta-secondary ' + control}
             >
-              <Trash2 size={15} /> Clear all
+              <Trash2 size={15} /> {dealAlerts ? 'Clear account alerts' : 'Clear all'}
             </button>
           )}
         </div>
@@ -239,14 +245,23 @@ export default function NotificationsPanel({ notifications = [], pendingDeltaKey
           {error}
         </p>
       )}
+      {dealError && (
+        <p role="alert" className="notice error">
+          {dealError}
+        </p>
+      )}
+      {dealAlerts}
       {notifications.length === 0 ? (
-        <div
-          role="status"
-          className="relife-card flex flex-col items-center gap-3 rounded-2xl px-5 py-16 text-zinc-400"
-        >
-          <Bell size={28} />
-          <p className="text-sm font-medium">No notifications yet</p>
-        </div>
+        !dealAlerts &&
+        !dealError && (
+          <div
+            role="status"
+            className="relife-card flex flex-col items-center gap-3 rounded-2xl px-5 py-16 text-zinc-400"
+          >
+            <Bell size={28} />
+            <p className="text-sm font-medium">No notifications yet</p>
+          </div>
+        )
       ) : (
         <div className="relife-card divide-y divide-white/10 rounded-2xl">
           {notifications.map((n) => (

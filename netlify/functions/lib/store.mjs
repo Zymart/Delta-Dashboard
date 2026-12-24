@@ -1,4 +1,5 @@
 import { getStore } from '@netlify/blobs';
+import { isDeepStrictEqual } from 'node:util';
 import { generateLicenseKey, randomCode } from './crypto.mjs';
 
 const STORE_NAME = 'delta-cloner-licenses';
@@ -6,6 +7,12 @@ const STORE_NAME = 'delta-cloner-licenses';
 export function createMemoryStore() {
   const map = new Map();
   return {
+    async compareJson(key, expected, value) {
+      if ((map.get(key) ?? null) !== (expected === null ? null : JSON.stringify(expected))) return false;
+      if (value === null) map.delete(key);
+      else map.set(key, JSON.stringify(value));
+      return true;
+    },
     async listJson(prefix) {
       return Array.from(map.keys()).filter((key) => key.startsWith(prefix)).map((key) => JSON.parse(map.get(key)));
     },
@@ -43,6 +50,16 @@ export function getLicenseStore() {
       return data?.result;
     };
     return {
+      // Compare and write inside Redis. Claims and stock changes cannot race across functions.
+      async compareJson(key, expected, value) {
+        if (expected === null) return (await run(['SET', prefix + key, JSON.stringify(value), 'NX'])) === 'OK';
+        const script = `
+          if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+          if ARGV[2] == 'null' then redis.call('DEL', KEYS[1])
+          else redis.call('SET', KEYS[1], ARGV[2]) end
+          return 1`;
+        return Number(await run(['EVAL', script, 1, prefix + key, JSON.stringify(expected), JSON.stringify(value)])) === 1;
+      },
       async listJson(path) {
         const pattern = (prefix + path).replace(/[\\*?[\]]/g, '\\$&') + '*';
         const keys = new Set();
@@ -88,6 +105,28 @@ export function getLicenseStore() {
       ...extra,
     });
     return {
+      async compareJson(key, expected, value) {
+        const target = base + '?key=eq.' + encodeURIComponent(key);
+        let url = base;
+        let revision = Date.now();
+        if (expected !== null) {
+          const read = await fetch(target + '&select=value,updated_at', {headers: headers()});
+          if (!read.ok) throw Error('Could not read record revision.');
+          const [row] = await read.json();
+          if (!row || !isDeepStrictEqual(row.value, expected)) return false;
+          revision = Math.max(revision, Date.parse(row.updated_at) + 1);
+          url = target + '&updated_at=eq.' + encodeURIComponent(row.updated_at);
+        }
+        const updated_at = new Date(revision).toISOString();
+        const response = await fetch(url, {
+          method: expected === null ? 'POST' : value === null ? 'DELETE' : 'PATCH',
+          headers: headers({ prefer: 'return=representation' }),
+          body: value === null ? undefined : JSON.stringify({key, value, updated_at}),
+        });
+        if (response.status === 409) return false;
+        if (!response.ok) throw Error('Could not save record revision.');
+        return (await response.json()).length === 1;
+      },
       async listJson(prefix) {
         const values = [];
         const query = new URLSearchParams({
@@ -139,6 +178,23 @@ export function getLicenseStore() {
 
   const blobs = getStore({ name: STORE_NAME, consistency: 'strong' });
   return {
+    async compareJson(key, expected, value) {
+      if (expected === null) return (await blobs.setJSON(key, value, {onlyIfNew:true})).modified;
+      const row = await blobs.getWithMetadata(key, {type:'json'});
+      if (!row || !isDeepStrictEqual(row.data, expected)) return false;
+      let etag = row.etag;
+      // Some blob endpoints expose ETags on listings only. Re-read after the
+      // revision lookup so a newer revision cannot authorize an older change.
+      if (!etag) {
+        const entries = await blobs.list({prefix:key});
+        etag = entries.blobs.find(b=>b.key === key)?.etag;
+        if (!etag || !isDeepStrictEqual(await blobs.get(key, {type:'json'}), expected)) return false;
+      }
+      const result = await blobs.setJSON(key, value, {onlyIfMatch:etag});
+      // Only random, non-reused post IDs use conditional delete.
+      if (result.modified && value === null) await blobs.delete(key);
+      return result.modified;
+    },
     async listJson(prefix) {
       const values = [];
       const { blobs: entries } = await blobs.list({ prefix });
