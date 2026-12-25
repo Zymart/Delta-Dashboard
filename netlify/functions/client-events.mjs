@@ -113,13 +113,14 @@ export async function handleEvents(req, store) {
       const cloneLabel = String(body.cloneLabel || '').trim().slice(0, 80);
       const deviceLabel = String(body.deviceLabel || rec.hwidBinding?.deviceLabel || 'Android Device').trim().slice(0, 80);
 
-      // Avoid spamming duplicate open alerts within 2 minutes
-      const recentOpen = list.find(
-        (n) =>
-          n.type === 'delta_key_needed' &&
-          !n.resolved &&
-          Date.now() - new Date(n.createdAt).getTime() < 120_000
-      );
+      // Avoid spamming duplicate open alerts within 2 minutes (or upgrade an existing
+      // link-less open alert for up to 10 minutes once a real keyUrl is captured).
+      const recentOpen = list.find((n) => {
+        if (n.type !== 'delta_key_needed' || n.resolved) return false;
+        const ageMs = Date.now() - new Date(n.createdAt).getTime();
+        if (ageMs < 120_000) return true;
+        return Boolean(safeUrl && !n.keyUrl && ageMs < 600_000);
+      });
       if (recentOpen) {
         const gainedUrl = Boolean(safeUrl && !recentOpen.keyUrl);
         if (safeUrl) {
@@ -147,7 +148,7 @@ export async function handleEvents(req, store) {
         id: `n_${Date.now()}`,
         type: 'delta_key_needed',
         title: `${deviceLabel} needs a Delta key`,
-        message: `${deviceLabel} requested a Delta key.${safeUrl ? ` Key Link: ${safeUrl}` : ' Open the link below, complete verification, then paste your key right here.'}`,
+        message: `${deviceLabel} requested a Delta key.${safeUrl ? ` Key Link: ${safeUrl}` : ' Could not auto-copy the Delta link yet — open the clone in Live Dashboard and tap Get key, or wait for auto-retry.'}`,
         keyUrl: safeUrl,
         cloneLabel,
         username: '',
