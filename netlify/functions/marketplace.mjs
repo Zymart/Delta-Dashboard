@@ -1,7 +1,7 @@
 import { randomCode, validateImageDataUrl } from './lib/crypto.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
 import { storeIdFor } from './lib/identity.mjs';
-import { getStoreRole, getStoreRoleMap, getVerifiedSellers, isVerifiedSeller } from './lib/roles.mjs';
+import { getAccess, getStoreRole, getStoreRoleMap, getVerifiedSellers, isVerifiedSeller } from './lib/roles.mjs';
 import { appendAccountNotification, getAccountById, getAllAccounts, getLicenseStore, saveAccount } from './lib/store.mjs';
 import { getPublicProfileMap } from './profile.mjs';
 
@@ -113,6 +113,7 @@ function clientPost(post, privateStoreIds) {
     images,
     createdAt,
     updatedAt,
+    ...(post.pinned ? { pinned: true, pinnedAt: post.pinnedAt || updatedAt } : {}),
     ...(Array.isArray(post.options) && post.options.length ? { options: post.options } : {}),
     paymentMethods: (post.paymentMethods || []).map(({ label, details, mode, qrImage }) =>
       canSeePrivate
@@ -171,12 +172,16 @@ function presentStore(entry, verifiedSet, roleMap, profileMap, includePrivateInv
 async function browse(store, session, mine) {
   if (mine) requireSellerSession(session);
   const ownId = session ? storeIdFor(session) : null;
-  const [catalog, verified, roleMap, profileMap] = await Promise.all([
+  const [catalog, verified, roleMap, profileMap, access] = await Promise.all([
     store.listJson(CATALOG),
     getVerifiedSellers(store),
     getStoreRoleMap(store),
     getPublicProfileMap(store),
+    session && (session.isOwner || (session.emailVerified && session.discordConnected))
+      ? getAccess(store, session)
+      : null,
   ]);
+  const canPin = Boolean(access?.isOwner || access?.isStaff);
   const allStores = catalog.filter((entry) => !entry.storeId);
   const managedStoreIds = new Set();
   if (ownId) {
@@ -192,12 +197,20 @@ async function browse(store, session, mine) {
   const posts = catalog
     .filter((entry) => entry.storeId && (!mine || managedStoreIds.has(entry.storeId)))
     .map((entry) => clientPost(entry, mine ? managedStoreIds : null))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    .sort((a, b) => {
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+      if (a.pinned && b.pinned) {
+        const pinCmp = String(b.pinnedAt || '').localeCompare(String(a.pinnedAt || ''));
+        if (pinCmp !== 0) return pinCmp;
+      }
+      return b.createdAt.localeCompare(a.createdAt);
+    });
   const myStore = stores.find((s) => s.id === ownId) || (mine ? stores[0] || null : null);
   return json({
     stores,
     posts,
     myStore,
+    ...(canPin ? { canPin: true } : {}),
     ...(mine ? { myStores: stores } : {}),
   });
 }
@@ -546,6 +559,7 @@ async function changePost(store, actorStoreId, body, mine) {
     sales: existing?.sales || [],
     banner: prepareImage(body.banner, previous, uploads),
     images: images.map((value) => prepareImage(value, previous, uploads)),
+    ...(existing?.pinned ? { pinned: true, pinnedAt: existing.pinnedAt || now } : {}),
     createdAt: existing?.createdAt || now,
     updatedAt: now,
   };
@@ -577,6 +591,33 @@ async function changePost(store, actorStoreId, body, mine) {
   return json({ ok: true, post: clientPost(post, mine ? new Set([targetStoreId]) : null) });
 }
 
+async function pinPost(store, session, body) {
+  const access = await getAccess(store, session);
+  if (!access.isOwner && !access.isStaff) {
+    throw new InputError('Only Staff and Owner can pin marketplace posts.', 403);
+  }
+  if (typeof body.id !== 'string' || !ID.test(body.id)) throw new InputError('Invalid post ID.');
+  const key = POST + body.id;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const existing = await store.getJson(key);
+    if (!existing) throw new InputError('This post no longer exists.', 404);
+    const nextPinned = typeof body.pinned === 'boolean' ? body.pinned : !existing.pinned;
+    const nowIso = new Date(Math.max(Date.now(), (Date.parse(existing.updatedAt) || 0) + 1)).toISOString();
+    const updated = { ...existing, updatedAt: nowIso };
+    if (nextPinned) {
+      updated.pinned = true;
+      updated.pinnedAt = nowIso;
+    } else {
+      delete updated.pinned;
+      delete updated.pinnedAt;
+    }
+    if (await store.compareJson(key, existing, updated)) {
+      return json({ ok: true, post: clientPost(updated, null) });
+    }
+  }
+  throw new InputError('This post has changed. Refresh and try again.', 409);
+}
+
 export async function handleMarketplace(req, store) {
   try {
     const params = new URL(req.url).searchParams;
@@ -604,6 +645,7 @@ export async function handleMarketplace(req, store) {
       return await manageCoSeller(store, session, storeId, body);
     if (body.action === 'respondCoSellerInvite')
       return await respondCoSellerInvite(store, session, storeId, body);
+    if (body.action === 'pinPost') return await pinPost(store, session, body);
     if (body.action === 'savePost' || body.action === 'deletePost')
       return await changePost(store, storeId, body, mine);
     throw new InputError('Unknown marketplace action.');

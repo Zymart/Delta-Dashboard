@@ -8,6 +8,7 @@ import { handleProfile } from '../netlify/functions/profile.mjs';
 import { handleReferrals } from '../netlify/functions/referrals.mjs';
 import { handleGiveaways } from '../netlify/functions/giveaways.mjs';
 import { handleAccount } from '../netlify/functions/auth-account.mjs';
+import { handleMarketplace } from '../netlify/functions/marketplace.mjs';
 import { getClientIpHash } from '../netlify/functions/lib/http.mjs';
 
 function makeCookie(account) {
@@ -370,4 +371,107 @@ test('1 account per IP blocks alt registration, same-IP invite farming, and dupl
     store,
   );
   assert.equal(dupIpJoin.status, 403);
+});
+
+test('Staff and above can pin a marketplace post above newer posts inside the same feed', async () => {
+  const store = createMemoryStore();
+  const seller = await seedAccount(store, {
+    id: 'acc_pin_seller',
+    email: 'pinseller@example.com',
+    discordId: '300001',
+    username: 'pinseller',
+    globalName: 'Pin Seller',
+  });
+  const staff = await seedAccount(store, {
+    id: 'acc_pin_staff',
+    email: 'pinstaff@example.com',
+    discordId: '300002',
+    username: 'pinstaff',
+    globalName: 'Pin Staff',
+  });
+  await store.setJson(`staff/${staff.acc.id}`, { accountId: staff.acc.id });
+
+  const tinyPng =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=';
+
+  await handleMarketplace(
+    makeReq('https://example.test/api/marketplace', {
+      method: 'POST',
+      cookie: seller.cookie,
+      body: { action: 'saveStore', name: 'Pin Shop', description: 'Shop' },
+    }),
+    store,
+  );
+
+  const older = await (
+    await handleMarketplace(
+      makeReq('https://example.test/api/marketplace', {
+        method: 'POST',
+        cookie: seller.cookie,
+        body: {
+          action: 'savePost',
+          name: 'Older Post',
+          price: 100,
+          stock: 5,
+          description: 'First',
+          banner: tinyPng,
+          images: [],
+          paymentMethods: [{ label: 'GCash', details: '09170000000', mode: 'details' }],
+        },
+      }),
+      store,
+    )
+  ).json();
+
+  await new Promise((r) => setTimeout(r, 15));
+
+  const newer = await (
+    await handleMarketplace(
+      makeReq('https://example.test/api/marketplace', {
+        method: 'POST',
+        cookie: seller.cookie,
+        body: {
+          action: 'savePost',
+          name: 'Newer Post',
+          price: 200,
+          stock: 5,
+          description: 'Second',
+          banner: tinyPng,
+          images: [],
+          paymentMethods: [{ label: 'GCash', details: '09170000000', mode: 'details' }],
+        },
+      }),
+      store,
+    )
+  ).json();
+
+  // Member cannot pin
+  const memberPin = await handleMarketplace(
+    makeReq('https://example.test/api/marketplace', {
+      method: 'POST',
+      cookie: seller.cookie,
+      body: { action: 'pinPost', id: older.post.id, pinned: true },
+    }),
+    store,
+  );
+  assert.equal(memberPin.status, 403);
+
+  // Staff pins the older post -> moves to index 0 above newer post
+  const staffPin = await handleMarketplace(
+    makeReq('https://example.test/api/marketplace', {
+      method: 'POST',
+      cookie: staff.cookie,
+      body: { action: 'pinPost', id: older.post.id, pinned: true },
+    }),
+    store,
+  );
+  assert.equal(staffPin.status, 200);
+
+  const feed = await (
+    await handleMarketplace(makeReq('https://example.test/api/marketplace', { cookie: staff.cookie }), store)
+  ).json();
+  assert.equal(feed.canPin, true);
+  assert.equal(feed.posts[0].id, older.post.id);
+  assert.equal(feed.posts[0].pinned, true);
+  assert.equal(feed.posts[1].id, newer.post.id);
 });

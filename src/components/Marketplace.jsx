@@ -10,6 +10,8 @@ import {
   List,
   Minus,
   Pencil,
+  Pin,
+  PinOff,
   Plus,
   Search,
   ShoppingBag,
@@ -1022,7 +1024,7 @@ function Buy({ post, store, initialOptionIndex = 0, cancel, onDeal }) {
   );
 }
 
-function Details({ post, store, close, visit, edit, buy, authenticated }) {
+function Details({ post, store, close, visit, edit, buy, authenticated, canPin, onTogglePin, pinning }) {
   const [current, select] = useState(0);
   const [pickedOption, setPickedOption] = useState(0);
   const [copied, setCopied] = useState(false);
@@ -1057,7 +1059,14 @@ function Details({ post, store, close, visit, edit, buy, authenticated }) {
           )}
         </div>
         <div className="min-w-0 space-y-4">
-          <h2 className="page-title">{post.name}</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="page-title">{post.name}</h2>
+            {post.pinned && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/35 bg-amber-400/15 px-2.5 py-0.5 text-xs font-semibold text-amber-200">
+                <Pin size={12} /> Pinned
+              </span>
+            )}
+          </div>
           <div className="bar">
             <b className="price">{pesos.format(activeOption ? activeOption.price : post.price)}</b>
             <Stock value={post.stock} />
@@ -1148,6 +1157,12 @@ function Details({ post, store, close, visit, edit, buy, authenticated }) {
               <Store size={17} />
               <span className="truncate">{store.name}</span>
             </button>
+            {canPin && onTogglePin && (
+              <button type="button" className="btn" disabled={pinning} onClick={onTogglePin}>
+                {post.pinned ? <PinOff size={16} /> : <Pin size={16} />}
+                {pinning ? 'Saving…' : post.pinned ? 'Unpin' : 'Pin post'}
+              </button>
+            )}
             {edit ? (
               <button className="btn primary" onClick={edit}>
                 <Pencil size={16} />
@@ -1192,6 +1207,7 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
   const [available, filter] = useState(false);
   const [sort, order] = useState('Newest');
   const [list, toggle] = useState(false);
+  const [pinningId, setPinningId] = useState('');
   const version = useRef(0);
   async function load() {
     const id = ++version.current;
@@ -1245,6 +1261,35 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
     if (!mine && !opts.keepOpen) navigate('/my-store');
     load();
   }
+  async function togglePin(post) {
+    if (!post || pinningId) return;
+    setPinningId(post.id);
+    setError('');
+    try {
+      const { post: updated } = await request('marketplace', {
+        action: 'pinPost',
+        id: post.id,
+        pinned: !post.pinned,
+      });
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              posts: prev.posts.map((p) => (p.id === updated.id ? { ...p, pinned: updated.pinned, pinnedAt: updated.pinnedAt, updatedAt: updated.updatedAt } : p)),
+            }
+          : prev,
+      );
+      open((cur) =>
+        cur?.post?.id === updated.id
+          ? { ...cur, post: { ...cur.post, pinned: updated.pinned, pinnedAt: updated.pinnedAt, updatedAt: updated.updatedAt } }
+          : cur,
+      );
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPinningId('');
+    }
+  }
   const close = () => open(null);
   if (!data)
     return (
@@ -1261,7 +1306,7 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
         )}
       </div>
     );
-  const { myStore, stores, posts } = data;
+  const { myStore, stores, posts, canPin = false } = data;
   const managedStores = mine ? data.myStores || stores : myStore ? [myStore] : [];
   const byId = new Map(stores.map((s) => [s.id, s]));
   const activeMineStore =
@@ -1295,7 +1340,16 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
       ].some((v) => String(v || '').toLowerCase().includes(term))
     );
   });
-  if (sort !== 'Newest') visible.sort((a, b) => (sort === 'Price ↑' ? a.price - b.price : b.price - a.price));
+  visible.sort((a, b) => {
+    if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+    if (a.pinned && b.pinned && sort === 'Newest') {
+      const pinCmp = String(b.pinnedAt || '').localeCompare(String(a.pinnedAt || ''));
+      if (pinCmp !== 0) return pinCmp;
+    }
+    if (sort === 'Price ↑') return a.price - b.price;
+    if (sort === 'Price ↓') return b.price - a.price;
+    return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+  });
   const selected = modal?.post;
   const canManageStore = (s) =>
     Boolean(
@@ -1468,7 +1522,33 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
       {visible.length ? (
         <div className={'listings market-listings' + (list ? ' list-layout' : '')}>
           {visible.map((p) => (
-            <article className="listing" key={p.id}>
+            <article className={'listing relative' + (p.pinned ? ' ring-1 ring-amber-300/40' : '')} key={p.id}>
+              {p.pinned && (
+                <span className="pointer-events-none absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-1 rounded-full border border-amber-300/40 bg-black/75 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200 backdrop-blur-sm">
+                  <Pin size={11} /> Pinned
+                </span>
+              )}
+              {canPin && !mine && (
+                <button
+                  type="button"
+                  disabled={pinningId === p.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    togglePin(p);
+                  }}
+                  title={p.pinned ? 'Unpin post' : 'Pin post to top'}
+                  aria-label={p.pinned ? 'Unpin ' + p.name : 'Pin ' + p.name}
+                  className={
+                    'absolute top-2.5 right-2.5 z-10 inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold backdrop-blur-sm transition ' +
+                    (p.pinned
+                      ? 'border-amber-300/50 bg-amber-400/25 text-amber-100 hover:bg-amber-400/35'
+                      : 'border-white/20 bg-black/65 text-zinc-200 hover:border-amber-300/50 hover:text-amber-200')
+                  }
+                >
+                  {p.pinned ? <PinOff size={12} /> : <Pin size={12} />}
+                  {p.pinned ? 'Unpin' : 'Pin'}
+                </button>
+              )}
               <button className="listing-body" onClick={() => open({ type: 'detail', post: p })}>
                 <img className="cover" src={p.banner} alt="" loading="lazy" />
                 <span className="listing-info">
@@ -1577,6 +1657,9 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
             window.scrollTo(0, 0);
           }}
           edit={storePermOf(byId.get(selected.storeId), 'edit_post') ? () => open({ type: 'post', post: selected }) : null}
+          canPin={canPin}
+          pinning={pinningId === selected.id}
+          onTogglePin={() => togglePin(selected)}
         />
       )}
     </>
