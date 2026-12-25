@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1100 300" fill="none">
+  <defs>
+    <radialGradient id="flash">
+      <stop stop-color="#fff5cc" stop-opacity=".85"/>
+      <stop offset=".09" stop-color="#ffd388" stop-opacity=".36"/>
+      <stop offset=".4" stop-color="#ff994d" stop-opacity=".10"/>
+      <stop offset="1" stop-color="#ff7547" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="dusk" x2="0" y2="1">
+      <stop stop-color="#a573ff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#8159c3" stop-opacity=".34"/>
+    </linearGradient>
+    <linearGradient id="water" x2="0" y2="1">
+      <stop stop-color="#191733"/>
+      <stop offset="1" stop-color="#070b1e"/>
+    </linearGradient>
+    <linearGradient id="glass" x2=".4" y2="1">
+      <stop stop-color="#292843"/>
+      <stop offset="1" stop-color="#0a0c20"/>
+    </linearGradient>
+    <pattern id="windows" patternUnits="userSpaceOnUse" width="27" height="21">
+      <path d="M1 3h2m2 0h2m8 0h1M9 8h2m8 0h2M1 13h1m7 0h2m4 0h2m2 0h2M5 18h2m16 0h2" stroke="#ffce83" stroke-width="1.35"/>
+      <path d="M9 3h2m12 0h2M5 8h2m16 0h2M5 13h2M9 18h2m4 0h2" stroke="#aca5ee" stroke-width="1.2" opacity=".45"/>
+    </pattern>
+    <g id="rays" stroke-linecap="round">
+      <path d="M2 -10Q5 -38 1 -55M4 -7Q15 -32 16 -65M6 -7Q27 -46 37 -49M8 -4Q43 -42 59 -42" stroke="currentColor" stroke-width="1.05"/>
+      <path d="M2 -6Q8 -39 8 -43M5 -6Q17 -34 23 -47M8 -6Q32 -35 47 -46M14 -8Q34 -23 42 -25" stroke="currentColor" stroke-width=".7" opacity=".7"/>
+      <path d="M1 -58L0 -65M16 -68v-6M40 -51l7 -3M62 -42h5M23 -50l3 -5M51 -48l7 -2" stroke="#fff4c1" stroke-dasharray="1.5 3" stroke-width="1.4"/>
+      <path d="M10 -72h.1M29 -63h.1M43 -65h.1M48 -37h.1M73 -46h.1M9 -48h.1M25 -29h.1" stroke="currentColor" stroke-width="1.9"/>
+    </g>
+    <g id="bloom">
+      <circle r="90" fill="url(#flash)"/>
+      <use xlink:href="#rays"/>
+      <use xlink:href="#rays" transform="rotate(59) scale(.9 1.1)"/>
+      <use xlink:href="#rays" transform="rotate(120) scale(.94 .98)"/>
+      <use xlink:href="#rays" transform="rotate(179) scale(.87 .95)"/>
+      <use xlink:href="#rays" transform="rotate(240) scale(.98 1.06)"/>
+      <use xlink:href="#rays" transform="rotate(299) scale(1 .95)"/>
+      <circle r="3" fill="#fffbe0"/>
+      <circle r="28" stroke="#fff3bc" stroke-width="2" stroke-linecap="round" stroke-dasharray=".2 6.9"/>
+    </g>
+    <g id="star" fill="#ffe9ac">
+      <path d="M0 -5L.72 -.8 4 0 .72 .8 0 5 -.72 .8 -4 0 -.72 -.8Z"/>
+    </g>
+    <g id="glint" stroke-linecap="round" stroke="#ffc976">
+      <path d="M-6 0H7M-3 2h9M-8 4h7m4 0h7M-4 7h6M1 9h8"/>
+      <path d="M-6 11h7m4 0h4M-3 14h4M4 16h5" opacity=".5"/>
+    </g>
+  </defs>
+  <path fill="url(#dusk)" d="M0 137h1100v144H0z"/>
+  <g fill="#f7cc9f" opacity=".8">
+    <path d="M26 69h2v2h-2zM61 121h1v1h-1zM89 37h1v1h-1zM263 34h2v2h-2zM279 112h1v1h-1zM355 85h1v1h-1zM386 142h2v2h-2zM438 53h1v1h-1zM516 137h1v1h-1zM680 43h1v1h-1zM712 96h2v2h-2zM806 41h1v1h-1zM827 121h2v2h-2zM1014 133h1v1h-1zM1052 94h2v2h-2zM1074 27h1v1h-1z"/>
+    <use xlink:href="#star" x="51" y="153"/>
+    <use xlink:href="#star" x="307" y="62"/>
+    <use xlink:href="#star" x="752" y="163"/>
+    <use xlink:href="#star" x="1025" y="59"/>
+  </g>
+  <g stroke="#ffd17f" stroke-linecap="round">
+    <path d="M167 100Q162 133 149 153T145 214M938 85Q922 140 945 199M793 163Q802 185 797 220" stroke-dasharray=".4 4.3" opacity=".7"/>
+  </g>
+  <use xlink:href="#bloom" transform="translate(167 99) rotate(-14) scale(1.05)" color="#ffd075"/>
+  <use xlink:href="#bloom" transform="translate(793 163) rotate(9) scale(.5)" color="#ffb073" opacity=".76"/>
+  <use xlink:href="#bloom" transform="translate(938 85) rotate(21) scale(.9)" color="#ffe19d"/>
+  <!-- The two skyline layers meet at equal heights on the edges. -->
+  <path fill="#39315a" d="M0 232H18V213H39V243H63V220H92V244H113V209H141V221H162V240H180V226H222V195H241V230H281V204H300V224H329V242H347V212H370V225H402V241H456V235H474V248H510V239H536V252H611V242H642V228H672V251H702V228H730V211H770V235H812V222H857V207H882V220H916V240H944V210H987V239H1007V218H1046V238H1073V232H1100V281H0Z"/>
+  <defs><path id="city" d="M0 248H30V221H55V235H67V202H76V194H91V202H98V254H112V230L137 221V263H151V249H173V211H179V203H186V193H192V203H198V211H204V251H237V227H259V263H278V243H319V231H344V261H373V248H389V236H419V260H443V247H467V264H489V255H509V265H530V252H559V262H579V250H612V263H640V236H658V244H669V256H686V231H714V252H756V222H778V259H802V241H839V204L865 188V240H885V231H909V252H927V218H933V208H949V218H955V255H978V227H991V244H1010V202H1038V255H1055V228H1075V248H1100V280H0Z"/>
+  </defs>
+  <use xlink:href="#city" fill="url(#glass)"/>
+  <use xlink:href="#city" fill="url(#windows)" opacity=".65"/>
+  <path d="M83 194V174M189 193V169M941 208V190M1017 202V185M1024 202V194" stroke="#81709a"/>
+  <path d="M83 174h.1M189 169h.1M941 190h.1M1017 185h.1" stroke="#ff9971" stroke-linecap="round" stroke-width="2.5"/>
+  <path d="M67 204H97M76 195H91M112 231L137 222M174 212H204M180 205H198M389 237H418M687 232H714M840 205L864 190V231M928 219H954M1011 203H1037" stroke="#ffbd77" opacity=".75"/>
+  <path d="M0 265H41V248H61V271H104V257H129V269H156V263H211V252H230V274H268V267H300V256H321V265H367V260H411V273H453V267H519V271H590V262H624V273H701V259H739V267H803V254H818V269H874V257H897V268H923V258H972V263H1018V269H1046V251H1060V265H1100V282H0Z" fill="#090b1c"/>
+  <path d="M0 280H1100V300H0Z" fill="url(#water)"/>
+  <path d="M0 279H1100" stroke="#efbd7b" stroke-width="1.6" stroke-dasharray="1 8 2 7 6 11" opacity=".8"/>
+  <g opacity=".54">
+    <use xlink:href="#glint" x="85" y="282"/>
+    <use xlink:href="#glint" x="189" y="281"/>
+    <use xlink:href="#glint" x="325" y="283"/>
+    <use xlink:href="#glint" x="702" y="282"/>
+    <use xlink:href="#glint" x="856" y="281"/>
+    <use xlink:href="#glint" x="939" y="282"/>
+    <use xlink:href="#glint" x="1028" y="283"/>
+  </g>
+</svg>

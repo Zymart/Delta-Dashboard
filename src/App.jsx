@@ -427,6 +427,7 @@ export default function App() {
       className={'shell' + (compact ? ' collapsed' : '') + (showTabs ? ' has-tabs' : '')}
       data-season={holiday?.theme}
     >
+      {holiday && <div className="season-sky" aria-hidden="true" />}
       <aside className="sidebar">{sidebarContent(false)}</aside>
       <dialog
         className="sidebar drawer"

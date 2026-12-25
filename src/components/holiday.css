@@ -8,7 +8,33 @@
   --sky-end: #361135;
   --sky-glow: #ff9352;
   --sky-haze: #ed4655;
-  --halo: #ff434b11;
+  --base: #140f19;
+  --panel: #241920;
+  --line: #f9ddb927;
+  --muted: #c1b8c1;
+  --accent: #ff8586;
+  --soft: #f7746f20;
+  --horizon: #4e343f;
+  --night: #190f1a;
+  --twilight: #631831;
+  --forest: url('/evergreen.svg');
+  --evergreen: #0c2929;
+  --evergreen-dark: #0a1b20;
+  --trim: #ffdfa061;
+  --gilt: #ffdc91;
+  --secondary: #17403c;
+  --secondary-edge: #67c59669;
+  --secondary-ink: #d6fff2;
+  --card-glow: #ac374326;
+  --motif: url('/holly.svg');
+  --button-ink: #fffbf1;
+  --button-fill: linear-gradient(170deg, #d3283d, #be1436 63%, #970e32);
+  --button-glow: #f7294338;
+  --button-edge: #ffbe7b;
+  --button-stripe: #fff1c72e;
+  --own-message: #693045;
+  isolation: isolate;
+  background-color: var(--night);
 }
 .shell[data-season='new-year'] {
   --sky-start: #161536;
@@ -16,14 +42,291 @@
   --sky-end: #131b44;
   --sky-glow: #ffa467;
   --sky-haze: #9855aa;
-  --halo: #aa91ff10;
+  --base: #0d1024;
+  --panel: #191933;
+  --line: #d6d8ff26;
+  --muted: #b6bdd7;
+  --accent: #ffdc90;
+  --soft: #f7b05620;
+  --horizon: #49346b;
+  --night: #0b0d24;
+  --twilight: #382769;
+  --forest: url('/midnight.svg');
+  --evergreen: #1f1d42;
+  --evergreen-dark: #10112a;
+  --secondary: #343363;
+  --secondary-edge: #adacfd7d;
+  --secondary-ink: #efeaff;
+  --card-glow: #7864e329;
+  --motif: url('/stardust.svg');
+  --button-ink: #291629;
+  --button-fill: linear-gradient(160deg, #ffdc8e, #fff0b9 40%, #f6bd60 90%);
+  --button-glow: #f7a65e33;
+  --button-edge: #fff2ca;
+  --button-stripe: #b47a281f;
+  --own-message: #453979;
 }
 .shell[data-season] .workspace {
   min-height: 100dvh;
-  background: radial-gradient(ellipse 80% 290px at 50% 0, var(--halo), transparent);
 }
-.shell[data-season] .topbar {
-  border-bottom-color: #ffdfae20;
+.season-sky {
+  position: fixed;
+  inset: 0 0 0 var(--rail);
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 65% 64% at 6% 5%, var(--twilight), transparent),
+    radial-gradient(ellipse 75% 54% at 98% 0%, var(--twilight), transparent),
+    linear-gradient(to top, var(--horizon), var(--night) 34%, var(--night));
+}
+.collapsed .season-sky {
+  left: 0;
+}
+.season-sky::before,
+.season-sky::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.season-sky::before {
+  background: var(--forest) repeat-x center bottom / auto clamp(190px, 30vh, 350px);
+  opacity: 0.92;
+}
+/* Keep the landscape in the space below a single featured product. */
+@media (min-width: 901px) {
+  .shell:has(.official-products > :only-child) .season-sky::before {
+    background-size: auto clamp(136px, calc(100svh - 684px), 305px);
+  }
+}
+.season-sky::after {
+  top: -360px;
+  background:
+    radial-gradient(circle at 9% 29%, #ffe6b6 1px, #ffce702e 2px, transparent 6px) 0 0 / 301px 360px,
+    radial-gradient(circle at 73% 22%, #fffee0aa 0.9px, transparent 1.7px) 0 0 / 191px 180px,
+    radial-gradient(circle at 44% 61%, #fff3e9aa 1.4px, transparent 2px) 0 0 / 287px 360px,
+    radial-gradient(circle at 23% 89%, #fff9eb82 0.8px, transparent 1.3px) 0 0 / 137px 120px,
+    radial-gradient(circle at 77% 68%, #fffcbd 1px, #fff2c025 2px, transparent 5px) 0 0 / 239px 360px;
+  opacity: 0.7;
+  animation: winter-drift 32s linear infinite;
+}
+@keyframes winter-drift {
+  to {
+    transform: translateY(360px);
+  }
+}
+[data-season='new-year'] .season-sky::after {
+  animation: sparkle 4s ease-in-out infinite alternate;
+}
+@keyframes sparkle {
+  to {
+    opacity: 0.37;
+  }
+}
+
+.shell[data-season] :is(.sidebar, .phone-tabs, .drawer .brand-row, .topbar) {
+  background: linear-gradient(112deg, var(--evergreen), var(--evergreen-dark));
+  border-color: var(--trim);
+  color: #dbdbe3;
+}
+.shell[data-season] .sidebar {
+  background:
+    radial-gradient(ellipse 130% 40% at 2% 0%, var(--secondary), transparent),
+    linear-gradient(167deg, var(--evergreen-dark), var(--evergreen));
+}
+[data-season] .brand span {
+  color: #fff6e2;
+}
+[data-season] .brand-row {
+  border-bottom: 1px solid var(--line);
+}
+[data-season] .nav-group p {
+  color: #dbc699;
+}
+[data-season] .nav-link {
+  color: #d2dce0;
+}
+[data-season] .topbar {
+  position: relative;
+  z-index: 25;
+}
+[data-season='christmas'] .topbar::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: 100% 0 auto;
+  height: 26px;
+  background: url('/festoon.svg') repeat-x center top / auto 100%;
+}
+[data-season='new-year'] .topbar {
+  box-shadow: 0 1px 20px #b397fa33;
+}
+.shell[data-season] .nav-link[aria-current] {
+  color: var(--gilt);
+  background: linear-gradient(115deg, var(--secondary), #f6c06316);
+  box-shadow:
+    inset 0 0 0 1px var(--trim),
+    inset 3px 0 0 var(--gilt);
+}
+.shell[data-season] .phone-tabs button {
+  color: #b9c4cf;
+}
+.shell[data-season] .phone-tabs button:is([aria-current], .in-menu, [aria-expanded='true']) {
+  color: var(--gilt);
+  background: linear-gradient(to bottom, #ffcd7324, transparent);
+}
+.shell[data-season] .phone-tabs button:is([aria-current], .in-menu)::before {
+  background: var(--gilt);
+  box-shadow: 0 1px 11px #f9cb6b99;
+}
+.shell[data-season] :is(.nav-link[aria-current], .phone-tabs [aria-current], .phone-tabs .in-menu) svg {
+  filter: drop-shadow(0 1px 5px #ffcc6266);
+}
+[data-season] :is(.profile .avatar, .seller .avatar) {
+  box-shadow: 0 0 0 1.5px var(--trim);
+}
+.shell[data-season] :is(.rank, .nav-link b) {
+  color: var(--gilt);
+  background: #fbca681f;
+}
+.shell[data-season] :is(.phone-tabs b, .unread) {
+  background: #ffbd62;
+  outline-color: var(--evergreen-dark);
+}
+
+/* Use real button backgrounds so compact actions retain their full hit area. */
+.shell[data-season] :is(.btn.primary, .cta-primary) {
+  border: 1px solid var(--button-edge);
+  color: var(--button-ink);
+  background:
+    repeating-linear-gradient(135deg, transparent 0 5px, var(--button-stripe) 5px 9px) left / 10px 100%
+      no-repeat,
+    repeating-linear-gradient(135deg, transparent 0 5px, var(--button-stripe) 5px 9px) right / 10px 100%
+      no-repeat,
+    var(--button-fill);
+  box-shadow:
+    inset 0 1px 0 #fff7d53d,
+    inset 0 -2px 0 #47052a29,
+    0 3px 14px var(--button-glow);
+  transition:
+    filter 0.16s,
+    box-shadow 0.16s;
+  font-weight: 680;
+}
+.shell[data-season] :is(.btn.primary, .cta-primary):hover:not(:disabled) {
+  filter: brightness(1.08);
+  color: var(--button-ink);
+  box-shadow:
+    inset 0 1px 0 #fff7d574,
+    0 3px 23px var(--button-glow);
+}
+.shell[data-season] :is(.btn.primary, .cta-primary):active:not(:disabled) {
+  filter: brightness(0.97);
+  box-shadow: inset 0 3px 5px #43062950;
+}
+.shell[data-season] :is(.btn.primary, .cta-primary):disabled {
+  filter: saturate(0.53);
+  box-shadow: none;
+}
+.shell[data-season]
+  :is(.btn:not(.plain, .primary, .error), .cta-secondary, .switch button[aria-pressed='true']) {
+  color: var(--secondary-ink);
+  background: var(--secondary);
+  border-color: var(--secondary-edge);
+}
+.shell[data-season] :is(.btn:not(.plain, .primary, .error), .cta-secondary):hover:not(:disabled) {
+  border-color: var(--gilt);
+  color: #fff;
+}
+.shell[data-season] .price {
+  color: var(--gilt);
+}
+.shell[data-season] .deal-message.own p {
+  background: var(--own-message);
+}
+.shell[data-season] :is(.search, .sort, .switch) {
+  background: var(--base);
+  border-color: var(--trim);
+}
+.shell[data-season] :is(.field, .sort, .search):focus-within {
+  border-color: var(--gilt);
+}
+.shell[data-season] :is(.listing, .relife-card, .empty, .modal, .notice) {
+  background: linear-gradient(125deg, var(--card-glow), transparent 65%), var(--panel);
+  border-color: #fcd99442;
+  box-shadow:
+    inset 0 1px #ffe1b10c,
+    0 8px 24px #06020b2e;
+}
+.shell[data-season] .listing:is(:hover, :focus-within) {
+  border-color: var(--gilt);
+}
+.shell[data-season] .modal-head {
+  background: var(--evergreen-dark);
+  border-color: var(--trim);
+}
+.shell[data-season] .product-art {
+  border: 1px solid var(--line);
+}
+.shell[data-season]
+  :is(main > h1.page-title, main > .bar > h1.page-title, main > section > header > h1)::after {
+  content: '';
+  display: inline-block;
+  width: 1.1em;
+  height: 1em;
+  vertical-align: -0.12em;
+  background: var(--motif) no-repeat center / contain;
+  margin-left: 0.38em;
+}
+@media (max-width: 900px) {
+  [data-season] .topbar {
+    position: sticky;
+  }
+  .season-sky {
+    left: 0;
+  }
+  .has-tabs .season-sky {
+    bottom: var(--tab-height);
+  }
+  .season-sky::before {
+    background-size: auto clamp(120px, 22svh, 200px);
+  }
+  [data-season='christmas'] .topbar::after {
+    height: 18px;
+  }
+  [data-season='christmas'] .workspace main {
+    padding-top: 22px;
+  }
+  [data-season='christmas'] .workspace main:has(.deal-view) {
+    padding-top: 15px;
+  }
+  .shell[data-season] .topbar :is(.btn.primary, .cta-primary) {
+    background-size:
+      6px 100%,
+      6px 100%,
+      auto;
+  }
+}
+@media (max-width: 400px) {
+  .shell[data-season] :is(main > .bar > h1.page-title, main > section > header > h1)::after {
+    display: none;
+  }
+}
+@media (max-width: 580px) {
+  .shell:has(.official-products > :only-child) .season-sky::before {
+    background-size: auto clamp(85px, calc(100svh - 730px), 196px);
+  }
+  .shell[data-season] main > .market-heading:not(.managing) > h1.page-title::after {
+    display: inline-block;
+    margin-left: 0.32em;
+    width: 0.92em;
+  }
+}
+@media (forced-colors: active) {
+  .season-sky,
+  [data-season] .topbar::after {
+    display: none;
+  }
 }
 .holiday-wrap {
   container-type: inline-size;
@@ -172,7 +475,7 @@
   }
   .holiday-scene {
     right: -10%;
-    mask-image: linear-gradient(90deg, transparent 38%, black 42%);
+    mask-image: linear-gradient(90deg, transparent 36%, black 45%);
   }
   .holiday-greeting {
     width: 45%;
