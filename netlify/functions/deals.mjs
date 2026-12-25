@@ -193,6 +193,7 @@ function allowed(deal, role) {
       const list = ['message'];
       if (role === 'buyer' && !deal.buyerVouched) list.push('vouch');
       if (role === 'seller' && !deal.sellerVouched) list.push('vouch');
+      if (role === 'midman' || role === 'owner') list.push('cancel');
       return list;
     }
     case 'vouched':
