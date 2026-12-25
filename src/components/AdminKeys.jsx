@@ -31,8 +31,8 @@ function GenerateKeys({ post }) {
 
   return (
     <form className={card} onSubmit={generate}>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="sm:col-span-2">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="col-span-2">
           <Field label="Batch label" name="label" maxLength={80} placeholder="Optional" />
         </div>
         <Field
@@ -47,8 +47,8 @@ function GenerateKeys({ post }) {
         />
         <Field label="Quantity" type="number" min={1} max={20} name="quantity" required defaultValue={1} />
       </div>
-      <div className={toolbar}>
-        <div className={row}>
+      <div className={toolbar + ' admin-actions'}>
+        <div className={row + ' admin-durations'}>
           {[7, 14, 30, 0].map((d) => (
             <button
               type="button"
@@ -90,7 +90,7 @@ function TimeEditor({ code, post, close }) {
     if (await post({ action: 'extendKeyTime', key: code, mode, days }, 'Key updated.')) close();
   }
   return (
-    <form onSubmit={submit} className={row + ' border-t border-white/10 pt-3'}>
+    <form onSubmit={submit} className={row + ' admin-time admin-actions border-t border-white/10 pt-3'}>
       <select
         className={field + ' max-w-60'}
         aria-label="Change time"
@@ -141,7 +141,7 @@ function KeyList({ keys, post }) {
           <article key={k.key} className="space-y-3 p-4">
             <div className={toolbar}>
               <div className="min-w-0 space-y-1">
-                <div className={row}>
+                <div className={row + ' admin-key-line'}>
                   <code className="font-bold text-white">{k.key}</code>
                   <CopyButton text={k.key} />
                   {k.tier === 'owner' && <span className="text-xs text-amber-300">Owner</span>}
@@ -161,7 +161,7 @@ function KeyList({ keys, post }) {
                 </div>
                 {k.lastSpoofReason && <p className="text-xs text-amber-300">{k.lastSpoofReason}</p>}
               </div>
-              <div className={row}>
+              <div className={row + ' admin-key-actions'}>
                 <button className={secondary} onClick={() => setEditing(editing === k.key ? '' : k.key)}>
                   <Clock size={14} />
                   Time
@@ -237,9 +237,14 @@ export default function AdminKeys({ keys, post }) {
 
   return (
     <>
-      <div className={toolbar}>
-        <div className={row + ' flex-1'}>
-          <SearchBox value={query} setValue={setQuery} label="Search keys, members or devices" />
+      <div className={toolbar + ' admin-key-tools'}>
+        <div className={row + ' admin-filters flex-1'}>
+          <SearchBox
+            value={query}
+            setValue={setQuery}
+            label="Search keys, members or devices"
+            placeholder="Key, member or device"
+          />
           <select
             className={field + ' max-w-40'}
             aria-label="Filter keys"
@@ -253,7 +258,7 @@ export default function AdminKeys({ keys, post }) {
             <option value="banned">Banned</option>
           </select>
         </div>
-        <div className={row}>
+        <div className={row + ' admin-actions'}>
           <button className={secondary} onClick={() => setEditor(editor === 'bulk' ? '' : 'bulk')}>
             Bulk edit time
           </button>
@@ -264,7 +269,7 @@ export default function AdminKeys({ keys, post }) {
         </div>
       </div>
       {editor === 'bulk' && (
-        <form className={panel + ' flex flex-wrap items-end gap-3 p-4'} onSubmit={bulkExtend}>
+        <form className={panel + ' admin-actions flex flex-wrap items-end gap-3 p-4'} onSubmit={bulkExtend}>
           <Field
             label="Adjust all active timed keys by"
             type="number"

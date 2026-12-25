@@ -1,0 +1,223 @@
+.brand svg {
+  overflow: visible;
+}
+
+.shell[data-season] {
+  --sky-start: #490e28;
+  --sky-middle: #961c3c;
+  --sky-end: #361135;
+  --sky-glow: #ff9352;
+  --sky-haze: #ed4655;
+  --halo: #ff434b11;
+}
+.shell[data-season='new-year'] {
+  --sky-start: #161536;
+  --sky-middle: #412760;
+  --sky-end: #131b44;
+  --sky-glow: #ffa467;
+  --sky-haze: #9855aa;
+  --halo: #aa91ff10;
+}
+.shell[data-season] .workspace {
+  min-height: 100dvh;
+  background: radial-gradient(ellipse 80% 290px at 50% 0, var(--halo), transparent);
+}
+.shell[data-season] .topbar {
+  border-bottom-color: #ffdfae20;
+}
+.holiday-wrap {
+  container-type: inline-size;
+}
+.holiday-banner {
+  display: flex;
+  align-items: center;
+  isolation: isolate;
+  height: clamp(170px, 20cqi, 244px);
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  background:
+    radial-gradient(ellipse 49% 132% at 79% 111%, var(--sky-glow) 0, var(--sky-haze) 39%, transparent 86%),
+    linear-gradient(112deg, var(--sky-start), var(--sky-middle) 45%, var(--sky-end) 96%);
+}
+.holiday-banner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px #ffdfa63b;
+  pointer-events: none;
+}
+.holiday-glow,
+.holiday-snow,
+.holiday-scene {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+}
+.holiday-scene {
+  left: auto;
+  right: -1px;
+  height: 100%;
+  aspect-ratio: 5 / 2;
+  background: url('/winter.svg') no-repeat center / cover;
+  mask-image: linear-gradient(90deg, transparent, black 25%);
+}
+.holiday-glow {
+  background:
+    radial-gradient(circle at 17% 3%, #ffc87535, transparent 22%),
+    radial-gradient(circle at 7% 85%, #ff9d4726, transparent 13%),
+    radial-gradient(circle at 53% 5%, #ffd38528, transparent 12%);
+}
+.holiday-glow::before,
+.holiday-snow::before,
+.holiday-snow::after {
+  content: '';
+  display: block;
+  position: absolute;
+  inset: -160px 0 0;
+  background-image:
+    radial-gradient(circle at 12px 34px, #fffeef 1.3px, transparent 1.8px),
+    radial-gradient(circle at 72px 119px, #fffee6a1 1.5px, transparent 2.2px),
+    radial-gradient(circle at 99px 76px, #fffeefa3 1.1px, transparent 1.6px),
+    radial-gradient(circle at 148px 17px, #fffeef69 0.8px, transparent 1.5px);
+  background-size: 175px 160px;
+}
+.holiday-glow::before {
+  opacity: 0.85;
+  background-size: 120px 126px;
+}
+.holiday-snow::before {
+  opacity: 0.55;
+  animation: snowfall 15s linear infinite;
+}
+.holiday-snow::after {
+  background-image:
+    radial-gradient(circle at 12px 55px, #ffffffb0 1px, #fff7cf42 3px, transparent 6px),
+    radial-gradient(circle at 212px 125px, white 1.2px, transparent 2px);
+  background-size: 278px 160px;
+  opacity: 0.7;
+  animation: snowfall 9s -5s linear infinite;
+}
+@keyframes snowfall {
+  to {
+    transform: translateY(160px);
+  }
+}
+.holiday-greeting {
+  position: relative;
+  margin-left: 5.5%;
+  text-align: center;
+  color: #fff9e3;
+  text-shadow: 0 3px 10px #34061f54;
+}
+.holiday-greeting p {
+  font:
+    italic 700 clamp(42px, 5.9cqi, 84px) / 1.12 'Lobster Two',
+    Georgia,
+    serif;
+  letter-spacing: -0.02em;
+}
+.holiday-greeting em {
+  color: #ffdc97;
+}
+.holiday-greeting div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.9em;
+  margin-top: 0.93em;
+  font-size: clamp(12px, 1.34cqi, 18px);
+  text-transform: uppercase;
+  font-weight: 600;
+  letter-spacing: 0.17em;
+}
+.holiday-greeting div::before,
+.holiday-greeting div::after {
+  content: '';
+  width: 3.5em;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #ffd281dc);
+}
+.holiday-greeting div::after {
+  transform: rotate(180deg);
+}
+[data-season='new-year'] .holiday-greeting div {
+  font-size: clamp(17px, 2.2cqi, 28px);
+  margin-top: 0.45em;
+  letter-spacing: 0.25em;
+  color: #ffdb90;
+  padding-left: 0.25em;
+}
+@container (max-width: 810px) {
+  .holiday-scene {
+    right: -4%;
+    mask-image: linear-gradient(90deg, transparent, black 35%);
+  }
+  .holiday-greeting {
+    margin-left: 4.5%;
+  }
+  .holiday-greeting p {
+    font-size: 6.2cqi;
+  }
+  .holiday-greeting div {
+    font-size: 1.75cqi;
+  }
+}
+@container (max-width: 615px) {
+  .holiday-banner {
+    height: clamp(136px, 41cqi, 177px);
+    border-radius: 16px;
+  }
+  .holiday-scene {
+    right: -10%;
+    mask-image: linear-gradient(90deg, transparent 38%, black 42%);
+  }
+  .holiday-greeting {
+    width: 45%;
+    margin-left: 3.5%;
+  }
+  .holiday-greeting p {
+    font-size: min(9.7cqi, 49px);
+    line-height: 0.98;
+  }
+  .holiday-greeting em {
+    display: block;
+  }
+  .holiday-greeting div {
+    font-size: min(3.05cqi, 13px);
+    letter-spacing: 0.08em;
+    gap: 0;
+    margin-top: 1.24em;
+  }
+  .holiday-greeting div::before,
+  .holiday-greeting div::after {
+    display: none;
+  }
+}
+@container (max-width: 345px) {
+  .holiday-greeting p {
+    font-size: 10.1cqi;
+  }
+  .holiday-greeting div {
+    font-size: 3.21cqi;
+    letter-spacing: 0.04em;
+  }
+  .holiday-scene {
+    right: -16%;
+  }
+}
+@media (max-height: 700px) {
+  @container (max-width: 455px) {
+    .holiday-banner {
+      height: 118px;
+    }
+    .holiday-scene {
+      right: -8%;
+    }
+    .holiday-greeting p {
+      font-size: min(9.3cqi, 31px);
+    }
+  }
+}

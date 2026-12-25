@@ -1,0 +1,114 @@
+.admin-tabs .admin-section {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .admin-panel :is(.field, .search input) {
+    min-width: 0;
+    font-size: 16px;
+  }
+  .admin-panel :is(.field, .btn, .admin-tabs > button, summary) {
+    min-height: 44px;
+  }
+  .admin-panel .btn {
+    min-width: 44px;
+    padding: 7px 10px;
+    font-size: 13px;
+    line-height: 1.3;
+    gap: 5px;
+  }
+  .admin-panel .muted {
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .admin-tabs > button {
+    width: 44px;
+    flex-shrink: 0;
+  }
+  .admin-tabs:has(.admin-section) {
+    border: none;
+  }
+  .admin-tabs .admin-section {
+    display: block;
+    flex: 1;
+    font-weight: 600;
+  }
+  .admin-tabs .admin-section + div {
+    display: none;
+  }
+  .admin-key-tools > div {
+    flex-basis: 100%;
+  }
+  .admin-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .admin-filters :is(.field, .search) {
+    max-width: none;
+    width: 100%;
+  }
+  .admin-actions > .btn {
+    flex: 1 0 auto;
+  }
+  .admin-actions > label {
+    width: 100%;
+  }
+  .admin-durations {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr) 1.65fr;
+    gap: 6px;
+  }
+  .admin-durations .btn {
+    padding-inline: 4px;
+  }
+  .admin-time select {
+    max-width: none;
+  }
+  .admin-key-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+  }
+  .admin-key-actions:has(> :nth-child(4)) {
+    grid-template-columns: 1fr 1fr;
+  }
+  .admin-key-line code {
+    overflow-wrap: anywhere;
+    font-size: 13px;
+  }
+  .admin-review {
+    width: 100%;
+    display: grid;
+    grid-template-columns: auto 1fr;
+  }
+  .admin-highlight {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .admin-highlight input:nth-child(2) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+@media (max-width: 520px) {
+  .admin-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-price {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .admin-price > label:first-child {
+    grid-column: 1 / -1;
+  }
+  .admin-method > div {
+    flex-basis: 100%;
+  }
+  .admin-method > label {
+    flex: 1;
+  }
+  .admin-product-price > div:last-child {
+    margin-left: auto;
+  }
+}

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, Copy, RefreshCw, Search } from 'lucide-react';
 import Dialog from './Dialog.jsx';
+import './admin-mobile.css';
 export { request } from '../lib/api.js';
 
 export const panel = 'relife-card min-w-0 rounded-xl';
@@ -29,7 +30,21 @@ export function Status({ error, notice }) {
 
 export function AdminTabs({ tabs, current, select, refresh, loading }) {
   return (
-    <div className="flex items-start gap-2 border-b border-white/10">
+    <div className="admin-tabs flex items-start gap-2 border-b border-white/10">
+      {tabs.length > 2 && (
+        <select
+          className="admin-section field"
+          aria-label="Management section"
+          value={current}
+          onChange={(e) => select(e.target.value)}
+        >
+          {tabs.map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </select>
+      )}
       <div className="flex flex-1 flex-wrap gap-x-4 gap-y-1 sm:gap-x-6">
         {tabs.map(([id, label, Icon]) => (
           <button
@@ -63,14 +78,14 @@ export function AdminTabs({ tabs, current, select, refresh, loading }) {
   );
 }
 
-export function SearchBox({ value, setValue, label }) {
+export function SearchBox({ value, setValue, label, placeholder = label }) {
   return (
     <label className="search basis-44">
       <Search size={16} />
       <input
         type="search"
         aria-label={label}
-        placeholder={label}
+        placeholder={placeholder}
         value={value}
         onChange={(e) => setValue(e.target.value)}
       />
@@ -106,7 +121,7 @@ export function Toggle({ label, detail, ...props }) {
 export function AdminDialog({ children, ...props }) {
   return (
     <Dialog {...props}>
-      <div className="space-y-4 p-5 text-sm [overflow-wrap:anywhere]">{children}</div>
+      <div className="admin-panel space-y-4 p-4 text-sm [overflow-wrap:anywhere] sm:p-5">{children}</div>
     </Dialog>
   );
 }

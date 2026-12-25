@@ -24,7 +24,7 @@ function ProductList({ products, edit, remove }) {
   const matches = products.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <>
-      <div className={toolbar}>
+      <div className={toolbar + ' admin-filters'}>
         <SearchBox value={query} setValue={setQuery} label="Search products" />
         <button className={primary} onClick={() => edit({})}>
           <Plus size={16} />
@@ -50,7 +50,7 @@ function ProductList({ products, edit, remove }) {
                 {p.includeRelifeSub && <p className={muted}>ReLife · {formatDurationLabel(p.relifeDays)}</p>}
               </div>
             </div>
-            <div className={toolbar + ' flex-1 basis-72'}>
+            <div className={toolbar + ' admin-product-price flex-1 basis-72'}>
               <div className="space-y-1">
                 <strong>
                   {currencySymbol(p.currency)}
@@ -189,7 +189,7 @@ export default function OwnerProductsPanel({ onProductsChanged, isOwner, permiss
 
   if (!current) return null;
   return (
-    <div className="space-y-5 text-sm text-white [overflow-wrap:anywhere]">
+    <div className="admin-panel space-y-5 text-sm text-white [overflow-wrap:anywhere]">
       <AdminTabs
         tabs={tabs}
         current={current}

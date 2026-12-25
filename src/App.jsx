@@ -31,6 +31,8 @@ import Transactions from './components/Transactions.jsx';
 import Vouches from './components/Vouches.jsx';
 import { useDeals, DealAlerts } from './components/DealAlerts.jsx';
 import { request } from './lib/api.js';
+import { Brand, FestiveBanner, useHoliday } from './components/Holiday.jsx';
+import './mobile.css';
 
 const pages = {
   '/products': ['Products', Package, 'Explore'],
@@ -60,6 +62,7 @@ function currentPath() {
 }
 
 export default function App() {
+  const holiday = useHoliday();
   const [path, setPath] = useState(currentPath);
   const [dealId, setDealId] = useState(() => new URLSearchParams(location.search).get('id'));
   const [state, setState] = useState(null);
@@ -155,6 +158,11 @@ export default function App() {
   };
   const login = () => navigate('/login?next=' + encodeURIComponent(path));
   const returnTo = new URLSearchParams(location.search).get('next');
+  const showTabs = !setup && !authModes[path] && !(path === '/transactions' && dealId);
+  const tabRoutes = ready
+    ? ['/products', '/marketplace', '/my-store', '/transactions']
+    : ['/products', '/marketplace', '/vouches', '/midman-vouches'];
+  const tabLabels = { '/marketplace': 'Market', '/transactions': 'Deals', '/midman-vouches': 'Midman' };
 
   useEffect(() => {
     const authError = new URLSearchParams(location.search).get('auth_error');
@@ -199,6 +207,15 @@ export default function App() {
     else drawer.current.close();
   }, [sidebar]);
 
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 901px)');
+    const dismissDrawer = () => {
+      if (desktop.matches) setSidebar(false);
+    };
+    desktop.addEventListener('change', dismissDrawer);
+    return () => desktop.removeEventListener('change', dismissDrawer);
+  }, []);
+
   async function logout() {
     try {
       await request('auth-logout', {});
@@ -217,17 +234,7 @@ export default function App() {
     return (
       <>
         <div className="brand-row">
-          <button className="brand" onClick={() => navigate('/products')} aria-label="ReLife home">
-            <svg viewBox="0 0 38 42" width="33" height="36" fill="none" aria-hidden="true">
-              <path
-                d="M3 4h16a14 14 0 0 1 9 25l7 10h-9l-9-14H11v14H3V17h16a3 3 0 0 0 0-6H3Z"
-                stroke="currentColor"
-                strokeWidth="3.2"
-                strokeLinejoin="round"
-              />
-            </svg>
-            <span>ReLife</span>
-          </button>
+          <Brand holiday={holiday} home={() => navigate('/products')} />
           {mobile && (
             <button className="icon-btn" onClick={() => setSidebar(false)} aria-label="Close menu">
               <X />
@@ -416,7 +423,10 @@ export default function App() {
     }
   }
   return (
-    <div className={'shell' + (compact ? ' collapsed' : '')}>
+    <div
+      className={'shell' + (compact ? ' collapsed' : '') + (showTabs ? ' has-tabs' : '')}
+      data-season={holiday?.theme}
+    >
       <aside className="sidebar">{sidebarContent(false)}</aside>
       <dialog
         className="sidebar drawer"
@@ -438,9 +448,12 @@ export default function App() {
           >
             <PanelLeft size={19} />
           </button>
-          <button className="icon-btn mobile" aria-label="Open menu" onClick={() => setSidebar(true)}>
-            <Menu size={21} />
-          </button>
+          {!showTabs && (
+            <button className="icon-btn mobile" aria-label="Open menu" onClick={() => setSidebar(true)}>
+              <Menu size={21} />
+            </button>
+          )}
+          <Brand holiday={holiday} home={() => navigate('/products')} />
           <div className="crumb">
             {!setup && section && (
               <>
@@ -495,6 +508,9 @@ export default function App() {
           </div>
         </header>
         <main>
+          {holiday && !setup && !config.maintenanceMode && ['/products', '/marketplace'].includes(path) && (
+            <FestiveBanner holiday={holiday} />
+          )}
           {config.maintenanceMode && isOwner && <div className="notice">Maintenance mode is on.</div>}
           {config.announcement && !setup && <div className="notice">{config.announcement}</div>}
           {error && (
@@ -510,6 +526,38 @@ export default function App() {
           )}
           {content()}
         </main>
+        {showTabs && (
+          <nav className="phone-tabs" aria-label="Quick navigation">
+            {tabRoutes.map((route) => {
+              const [label, Icon] = pages[route];
+              return (
+                <button
+                  key={route}
+                  onClick={() => navigate(route)}
+                  aria-label={route === '/transactions' ? 'Deals and transactions' : label}
+                  aria-current={path === route ? 'page' : undefined}
+                >
+                  <span>
+                    <Icon size={21} />
+                    {counts[route] > 0 && <b>{counts[route] > 99 ? '99+' : counts[route]}</b>}
+                  </span>
+                  {tabLabels[route] || label}
+                </button>
+              );
+            })}
+            <button
+              onClick={() => setSidebar(true)}
+              aria-label="Open menu"
+              aria-expanded={sidebar}
+              className={!tabRoutes.includes(path) ? 'in-menu' : undefined}
+            >
+              <span>
+                <Menu size={22} />
+              </span>
+              Menu
+            </button>
+          </nav>
+        )}
       </div>
     </div>
   );

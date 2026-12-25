@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Copy,
   LockKeyhole,
@@ -318,6 +319,39 @@ function Conversation({ deal, busy, submit }) {
     }
   }, [last?.id, last?.mine]);
 
+  useEffect(() => {
+    if (!canMessage) return;
+    const box = log.current;
+    const editor = input.current;
+    const viewport = window.visualViewport;
+    const panel = box.closest('.deal-view');
+    const reset = () => panel.style.removeProperty('--deal-keyboard');
+    const resize = () => {
+      if (window.innerWidth > 760 || document.activeElement !== editor) return reset();
+      const keyboard = Math.max(0, window.innerHeight - (viewport?.height ?? window.innerHeight));
+      panel.style.setProperty('--deal-keyboard', keyboard + 'px');
+      const bottom = (viewport?.height ?? window.innerHeight) + (viewport?.offsetTop ?? 0);
+      const overlap = editor.getBoundingClientRect().bottom + 14 - bottom;
+      if (overlap > 0) window.scrollBy(0, overlap);
+    };
+    // Keep the latest line and composer visible as the keyboard or draft grows.
+    const observer = new ResizeObserver(() => {
+      if (atBottom.current) box.scrollTop = box.scrollHeight;
+      resize();
+    });
+    observer.observe(box);
+    editor.addEventListener('focus', resize);
+    editor.addEventListener('blur', reset);
+    viewport?.addEventListener('resize', resize);
+    return () => {
+      reset();
+      editor.removeEventListener('focus', resize);
+      editor.removeEventListener('blur', reset);
+      viewport?.removeEventListener('resize', resize);
+      observer.disconnect();
+    };
+  }, [canMessage]);
+
   async function handleSubmit(e) {
     e.preventDefault();
     const text = draft.trim();
@@ -375,6 +409,7 @@ function Conversation({ deal, busy, submit }) {
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             aria-label="Message"
+            enterKeyHint="send"
             rows={1}
             placeholder="Write a message"
             maxLength={1000}
@@ -385,7 +420,14 @@ function Conversation({ deal, busy, submit }) {
               }
             }}
           />
-          <button className="btn primary" aria-label="Send message" disabled={!draft.trim() || busy}>
+          <button
+            className="btn primary"
+            aria-label="Send message"
+            disabled={!draft.trim() || busy}
+            onMouseDown={(e) => {
+              if (document.activeElement === input.current) e.preventDefault();
+            }}
+          >
             <Send size={17} />
           </button>
         </form>
@@ -400,6 +442,7 @@ function Transaction({ id, onSelect, refresh }) {
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
   const [modal, open] = useState('');
+  const [expanded, setExpanded] = useState(false);
   const reading = useRef(null);
   const ended = !!deal && ['closed', 'cancelled'].includes(deal.status);
 
@@ -476,7 +519,7 @@ function Transaction({ id, onSelect, refresh }) {
   const buttons = deal?.actions.filter((a) => actions[a]) || [];
   return (
     <>
-      <div className="bar">
+      <div className="bar deal-back">
         <button className="link" onClick={() => onSelect('')} disabled={!!pending}>
           <ArrowLeft size={16} />
           Transactions
@@ -496,7 +539,7 @@ function Transaction({ id, onSelect, refresh }) {
       )}
       {deal && (
         <>
-          <div className="bar">
+          <div className="bar deal-title">
             <h1 className="page-title">{deal.name}</h1>
             <div className="flex items-center gap-3">
               <span className="muted text-xs">{summary(deal)}</span>
@@ -508,16 +551,27 @@ function Transaction({ id, onSelect, refresh }) {
               {error}
             </p>
           )}
-          <div className="deal-view">
+          <div className="deal-view" data-actions={buttons.length > 0}>
             <aside className="deal-details relife-card">
-              <div className="deal-meta">
-                <h2>Transaction details</h2>
-                <time className="muted" dateTime={deal.createdAt}>
-                  {when.format(new Date(deal.createdAt))}
-                </time>
+              <button
+                className="deal-toggle"
+                aria-expanded={expanded}
+                aria-controls="deal-info"
+                onClick={() => setExpanded(!expanded)}
+              >
+                {deal.payment && deal.status !== 'vouched' ? 'Details and payment' : 'Transaction details'}
+                <ChevronDown size={17} />
+              </button>
+              <div id="deal-info">
+                <div className="deal-meta">
+                  <h2>Transaction details</h2>
+                  <time className="muted" dateTime={deal.createdAt}>
+                    {when.format(new Date(deal.createdAt))}
+                  </time>
+                </div>
+                <Participants deal={deal} />
+                {!ended && deal.status !== 'vouched' && <Payment payment={deal.payment} />}
               </div>
-              <Participants deal={deal} />
-              {!ended && deal.status !== 'vouched' && <Payment payment={deal.payment} />}
               {deal.status === 'vouched' && (
                 <p className="mt-4 text-sm text-emerald-300" role="status">
                   {deal.midman ? 'Vouches published. ' : 'Vouch published. '}
@@ -534,12 +588,26 @@ function Transaction({ id, onSelect, refresh }) {
                       <button
                         key={action}
                         type="button"
+                        aria-label={action === 'vouch' ? undefined : label}
                         disabled={!!pending}
                         className={action === 'cancel' ? 'btn error' : 'btn primary'}
                         onClick={() => submit(action)}
                       >
                         <Icon size={16} />
-                        {action === 'vouch' ? (deal.midman ? 'Leave two vouches' : 'Leave a vouch') : label}
+                        {action === 'vouch' ? (
+                          deal.midman ? (
+                            'Leave two vouches'
+                          ) : (
+                            'Leave a vouch'
+                          )
+                        ) : buttons.length > 1 ? (
+                          <span>
+                            {label.split(' ')[0]}
+                            <span className="deal-command-tail"> transaction</span>
+                          </span>
+                        ) : (
+                          label
+                        )}
                       </button>
                     );
                   })}

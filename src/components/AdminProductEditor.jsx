@@ -100,7 +100,7 @@ export default function AdminProductEditor({ product, save, cancel, currencies, 
             value={form.name}
             onChange={(e) => update({ name: e.target.value })}
           />
-          <div className="grid grid-cols-3 gap-2">
+          <div className="admin-price grid grid-cols-3 gap-2">
             <Field
               label="Price"
               type="number"
@@ -159,7 +159,7 @@ export default function AdminProductEditor({ product, save, cancel, currencies, 
                 value={form.relifeDays}
                 onChange={(e) => update({ relifeDays: e.target.value })}
               />
-              <div className={row}>
+              <div className={row + ' admin-durations'}>
                 {[7, 14, 30, 0].map((d) => (
                   <button
                     key={d}
@@ -190,7 +190,7 @@ export default function AdminProductEditor({ product, save, cancel, currencies, 
           </div>
           {methods.map((m, index) => (
             <div key={m.id} className="space-y-3 border-t border-white/10 pt-4">
-              <div className="flex flex-wrap items-end gap-2">
+              <div className="admin-method flex flex-wrap items-end gap-2">
                 <div className="min-w-0 flex-1 basis-32">
                   <Field
                     label="Method"
@@ -238,7 +238,7 @@ export default function AdminProductEditor({ product, save, cancel, currencies, 
         </section>
       </fieldset>
       <Status error={imageError || error} />
-      <div className={row}>
+      <div className={row + ' admin-actions'}>
         <button disabled={busy || reading} className={primary}>
           {busy ? 'Saving…' : reading ? 'Reading image…' : 'Save product'}
         </button>

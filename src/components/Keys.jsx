@@ -106,7 +106,7 @@ export default function Keys({ state, refresh, navigate }) {
           {status.msg}
         </div>
       )}
-      <form onSubmit={(e) => submit(e, true)} className="flex flex-wrap gap-3">
+      <form onSubmit={(e) => submit(e, true)} className="key-entry flex flex-wrap gap-3">
         <input
           className="field min-w-0 flex-1 basis-52 uppercase"
           aria-label="License key"
@@ -138,7 +138,7 @@ export default function Keys({ state, refresh, navigate }) {
           <Webhook size={17} />
           Discord webhook
         </label>
-        <div className="flex flex-wrap gap-3">
+        <div className="key-entry flex flex-wrap gap-3">
           <input
             id="hook"
             type="url"

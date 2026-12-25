@@ -1,0 +1,371 @@
+/* Navigation, touch controls and phone layouts. */
+.phone-tabs,
+.topbar .brand {
+  display: none;
+}
+
+.modal {
+  overscroll-behavior: contain;
+  scroll-padding-top: 82px;
+  overflow-wrap: anywhere;
+}
+.modal-head {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  z-index: 6;
+  flex-wrap: nowrap;
+}
+.modal-head h2 {
+  line-height: 1.25;
+  min-width: 0;
+}
+.modal-head .icon-btn {
+  margin-left: auto;
+}
+.product-details {
+  min-width: 0;
+}
+.product-art {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.product-art img:first-child {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.35);
+  filter: blur(44px) brightness(0.52);
+  z-index: -1;
+}
+.product-art img:last-child {
+  position: absolute;
+  max-height: 100%;
+  max-width: 100%;
+}
+.product-art img.product-icon {
+  max-height: 78%;
+  max-width: 85%;
+  border-radius: 16%;
+  box-shadow: 0 12px 24px #22061344;
+}
+.official-products > .listing:only-child {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 731px) {
+  .official-products > .listing:only-child {
+    display: grid;
+    grid-template-columns: minmax(0, 44%) minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(20px, 2.6vw, 42px);
+    padding: clamp(18px, 1.75vw, 29px);
+    border-radius: 20px;
+  }
+  .official-products > .listing:only-child .cover {
+    height: 100%;
+    aspect-ratio: auto;
+    max-height: 342px;
+    min-height: 215px;
+    border-radius: 12px;
+    object-position: center;
+  }
+  .official-products > .listing:only-child .product-details {
+    padding: 12px 8px 12px 0;
+    gap: 20px;
+  }
+  .official-products > .listing:only-child h2 {
+    font-size: clamp(21px, 2vw, 32px);
+    line-height: 1.2;
+    margin: 5px 0 8px;
+  }
+  .official-products > .listing:only-child .price {
+    font-size: 24px;
+  }
+  .official-products > .listing:only-child .btn {
+    min-height: 46px;
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 900px) {
+  :root {
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --top-height: calc(58px + env(safe-area-inset-top, 0px));
+    --tab-height: calc(64px + var(--safe-bottom));
+    scroll-padding: calc(var(--top-height) + 12px) 0 calc(var(--tab-height) + 12px);
+  }
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 25;
+    height: var(--top-height);
+    padding-top: env(safe-area-inset-top);
+    background: #101115f5;
+    gap: 7px;
+  }
+  .topbar,
+  main {
+    padding-inline: max(env(safe-area-inset-left), var(--pad)) max(env(safe-area-inset-right), var(--pad));
+  }
+  .topbar .brand {
+    display: flex;
+    gap: 7px;
+    min-height: 44px;
+  }
+  .topbar .brand svg {
+    width: 24px;
+    height: 27px;
+  }
+  .topbar .brand span {
+    font-size: 21px;
+  }
+  .topbar .crumb {
+    display: none;
+  }
+  .topbar .profile {
+    gap: 7px;
+  }
+  .topbar .btn {
+    min-height: 42px;
+    border-radius: 12px;
+  }
+  .topbar .btn.plain {
+    color: #dddde4;
+  }
+  .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .drawer {
+    --rail: min(310px, 90vw);
+    max-width: 95vw;
+    padding-block: env(safe-area-inset-top) var(--safe-bottom);
+    padding-left: max(12px, env(safe-area-inset-left));
+    overscroll-behavior: contain;
+  }
+  .drawer .brand-row {
+    position: sticky;
+    top: 0;
+    padding: 0 0 0 12px;
+    min-height: 62px;
+    background: #101115;
+    z-index: 1;
+    border-bottom: 1px solid var(--line);
+  }
+  .drawer .brand svg {
+    width: 27px;
+    height: 30px;
+  }
+  .drawer .brand span {
+    font-size: 22px;
+  }
+  .nav-group {
+    margin-block: 18px;
+  }
+  .nav-group p {
+    margin-bottom: 6px;
+  }
+  .nav-link {
+    font-size: 14px;
+  }
+  main {
+    padding-block: 20px calc(20px + var(--safe-bottom));
+  }
+  .has-tabs main {
+    padding-bottom: calc(26px + var(--tab-height));
+  }
+  .phone-tabs {
+    display: grid;
+    position: fixed;
+    bottom: 0;
+    inset-inline: 0;
+    z-index: 24;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    height: var(--tab-height);
+    padding: 0 max(4px, env(safe-area-inset-right)) var(--safe-bottom) max(4px, env(safe-area-inset-left));
+    background: #111216fa;
+    border-top: 1px solid #ffffff18;
+    box-shadow: 0 -8px 24px #0002;
+  }
+  .phone-tabs button {
+    position: relative;
+    font-size: clamp(10.5px, 2.9vw, 12px);
+    font-weight: 550;
+    letter-spacing: -0.015em;
+    color: #a5a6b1;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 4px;
+  }
+  .phone-tabs button > span {
+    display: grid;
+    place-items: center;
+    height: 23px;
+    position: relative;
+  }
+  .phone-tabs button:is([aria-current], .in-menu, [aria-expanded='true']) {
+    color: #ff7b81;
+    background: radial-gradient(ellipse at top, var(--soft), transparent 72%);
+  }
+  .phone-tabs button:is([aria-current], .in-menu)::before {
+    content: '';
+    position: absolute;
+    top: -1px;
+    width: 35%;
+    height: 3px;
+    border-radius: 0 0 8px 8px;
+    background: var(--accent);
+  }
+  .phone-tabs b {
+    position: absolute;
+    top: -5px;
+    left: 65%;
+    padding-inline: 4px;
+    min-width: 16px;
+    border-radius: 12px;
+    font-size: 10px;
+    color: #1c0e11;
+    background: #ff8087;
+    outline: 2px solid #111216;
+  }
+  .phone-tabs button:active,
+  .nav-link:active {
+    background-color: #ffffff12;
+  }
+  .workspace:has(main :is(input:not([type='checkbox'], [type='radio']), textarea):focus) .phone-tabs {
+    display: none;
+  }
+  .btn:not(.topbar .btn),
+  .cta-primary,
+  .cta-secondary {
+    min-height: 44px;
+  }
+  .field,
+  .search input,
+  input.relife-subcard,
+  textarea.relife-subcard {
+    font-size: 16px;
+  }
+  .field {
+    min-height: 46px;
+  }
+  .btn:active:not(:disabled),
+  .icon-btn:active {
+    filter: brightness(0.87);
+  }
+}
+
+@media (max-width: 580px) {
+  :root {
+    --pad: clamp(14px, 4.3vw, 18px);
+  }
+  main {
+    padding-top: 16px;
+  }
+  .page-title {
+    font-size: clamp(23px, 6.5vw, 27px);
+  }
+  .product-details {
+    gap: 14px;
+    padding: 16px;
+  }
+  .product-details > div:first-child > span {
+    color: #c4c4ce;
+    display: block;
+    font-weight: 500;
+  }
+  .product-details h2 {
+    line-height: 1.32;
+  }
+  .product-details .btn {
+    min-height: 46px;
+    font-size: 14px;
+  }
+  .price {
+    font-size: 21px;
+  }
+  .key-entry {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .key-entry .field {
+    flex-basis: auto;
+  }
+  .modal,
+  .modal.wide {
+    margin: auto auto 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - max(10px, env(safe-area-inset-top)));
+    border-radius: 22px 22px 0 0;
+    border-bottom: 0;
+    padding-bottom: var(--safe-bottom);
+    scroll-padding-top: 68px;
+  }
+  .modal-head {
+    padding: 8px 10px 8px var(--pad);
+    gap: 10px;
+  }
+  .modal-head h2 {
+    font-size: 17px;
+  }
+  .modal-head button {
+    background: #ffffff08;
+    border-radius: 50%;
+  }
+  .editor,
+  .detail {
+    padding: var(--pad);
+  }
+  .editor > * + * {
+    margin-top: 15px;
+  }
+  .form-actions {
+    gap: 8px;
+  }
+  .form-actions > .btn.primary {
+    flex-grow: 1;
+  }
+}
+@media (max-width: 360px) {
+  .topbar .profile .rank {
+    display: none;
+  }
+  .topbar .brand {
+    gap: 5px;
+  }
+  .topbar .brand span {
+    font-size: 19px;
+  }
+  .topbar .btn {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 580px) and (max-height: 700px) {
+  .official-products .cover {
+    aspect-ratio: 2.3;
+  }
+  .product-details {
+    padding: 14px;
+    gap: 10px;
+  }
+  .product-details h2 {
+    font-size: 16px;
+  }
+  main > * + * {
+    margin-top: 14px;
+  }
+}

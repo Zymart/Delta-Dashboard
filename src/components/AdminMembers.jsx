@@ -144,7 +144,7 @@ export function Members({ users, isOwner, permissions, post, busy, error, filter
 
   return (
     <>
-      <div className={toolbar}>
+      <div className={toolbar + ' admin-filters'}>
         <SearchBox value={query} setValue={setQuery} label="Search members" />
         <select
           className={field + ' max-w-40'}
@@ -205,7 +205,7 @@ export function Members({ users, isOwner, permissions, post, busy, error, filter
                 </div>
               </div>
               {(canModerate || isOwner) && (
-                <div className={row + ' lg:max-w-[50%] lg:justify-end'}>
+                <div className={row + ' admin-actions lg:max-w-[50%] lg:justify-end'}>
                   {isOwner && (
                     <button
                       className={secondary}

@@ -23,6 +23,7 @@ import {
 import { request } from '../lib/api';
 import { compressImageFile } from '../lib/imageUtils';
 import Dialog from './Dialog';
+import './marketplace-mobile.css';
 
 const pesos = new Intl.NumberFormat('en-PH', {
   style: 'currency',
@@ -72,7 +73,7 @@ function StoreForm({ store, save, cancel }) {
     }
   }
   return (
-    <form className="editor" onSubmit={submit}>
+    <form className="editor market-store" onSubmit={submit}>
       <label>
         Store name
         <input
@@ -141,7 +142,7 @@ function PaymentMethods({ methods, onChange }) {
     onChange(methods.map((method, i) => (index === i ? { ...method, [field]: value } : method)));
 
   return (
-    <fieldset className="min-w-0 border-t border-white/10 pt-4">
+    <fieldset className="market-methods min-w-0 border-t border-white/10 pt-4">
       <div className="bar">
         <h3 className="text-sm font-semibold">Payment methods</h3>
         {methods.length < 8 && (
@@ -163,7 +164,7 @@ function PaymentMethods({ methods, onChange }) {
         ))}
       </datalist>
       {methods.map((method, index) => (
-        <div key={index} className="mt-3 flex items-start gap-2">
+        <div key={index} className="market-method mt-3 flex items-start gap-2">
           <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[1fr_2fr] sm:gap-3">
             <label>
               Method {index + 1}
@@ -185,7 +186,7 @@ function PaymentMethods({ methods, onChange }) {
                 className="field"
                 rows={1}
                 autoComplete="off"
-                placeholder="Account name, number or instructions"
+                placeholder="Account or instructions"
                 maxLength={500}
                 value={method.details || ''}
                 onChange={(e) => update(index, 'details', e.target.value)}
@@ -307,7 +308,7 @@ function PostForm({ post, save, cancel }) {
   }
   return (
     <Dialog title={post ? 'Edit post' : 'New post'} close={cancel} wide busy={!!busy}>
-      <form className="editor pb-0! [&_.field]:scroll-mb-28" onSubmit={submit}>
+      <form className="editor market-editor pb-0! [&_.field]:scroll-mb-28" onSubmit={submit}>
         <div className="post-columns">
           <div className="space-y-4">
             <div>
@@ -390,6 +391,7 @@ function PostForm({ post, save, cancel }) {
                   className="field"
                   name="price"
                   type="number"
+                  inputMode="decimal"
                   defaultValue={post?.price}
                   min="0"
                   step="0.01"
@@ -404,6 +406,7 @@ function PostForm({ post, save, cancel }) {
                   className="field"
                   name="stock"
                   type="number"
+                  inputMode="numeric"
                   defaultValue={post?.stock}
                   min="0"
                   max="999999"
@@ -448,12 +451,13 @@ function PostForm({ post, save, cancel }) {
             {post && (
               <button
                 type="button"
+                aria-label="Delete"
                 className="btn plain error mr-auto"
                 onClick={() => confirmDelete(true)}
                 disabled={!!busy}
               >
                 <Trash2 size={16} />
-                Delete
+                <span>Delete</span>
               </button>
             )}
             <button type="button" className="btn" onClick={cancel} disabled={!!busy}>
@@ -501,7 +505,7 @@ function Buy({ post, store, cancel, onDeal }) {
 
   return (
     <Dialog title="Buy product" close={cancel} busy={busy}>
-      <form className="editor" onSubmit={submit}>
+      <form className="editor market-buy" onSubmit={submit}>
         <div className="flex items-center gap-3">
           <img className="h-16 w-20 rounded-lg object-cover" src={post.banner} alt="" />
           <div className="min-w-0 space-y-1">
@@ -521,7 +525,7 @@ function Buy({ post, store, cancel, onDeal }) {
             </div>
           </div>
         )}
-        <div className="bar">
+        <div className="bar market-quantity">
           <div>
             <label htmlFor="quantity">Quantity</label>
             <span className="muted">{pesos.format(post.price)} each</span>
@@ -609,7 +613,7 @@ function Details({ post, store, close, visit, edit, buy, authenticated }) {
   const pictures = [post.banner, ...post.images];
   return (
     <Dialog title="Product details" close={close} wide>
-      <div className="post-columns detail">
+      <div className="post-columns detail market-details">
         <div>
           <button
             className="block w-full cursor-zoom-in"
@@ -670,7 +674,7 @@ function Details({ post, store, close, visit, edit, buy, authenticated }) {
               </button>
             )}
           </div>
-          <div className="bar">
+          <div className="bar market-detail-actions">
             <button className="btn min-w-0" onClick={visit}>
               <Store size={17} />
               <span className="truncate">{store.name}</span>
@@ -818,7 +822,7 @@ function Catalog({ mine, authenticated, navigate, onDeal }) {
           Marketplace
         </button>
       )}
-      <div className="bar">
+      <div className={'bar market-heading' + (manage ? ' managing' : '')}>
         <h1 className="page-title">{store?.name || 'Marketplace'}</h1>
         <div className="flex flex-wrap gap-2">
           {manage && (
@@ -861,7 +865,7 @@ function Catalog({ mine, authenticated, navigate, onDeal }) {
         </div>
       )}
       {posts.length > 0 && (!store || posts.some((p) => p.storeId === store.id)) && (
-        <div className="tools">
+        <div className="tools market-tools">
           <label className="search">
             <Search size={18} />
             <input
@@ -878,6 +882,9 @@ function Catalog({ mine, authenticated, navigate, onDeal }) {
           </button>
           <label className="sort">
             <ArrowUpDown size={16} />
+            <span className="market-sort-label" aria-hidden="true">
+              {sort}
+            </span>
             <select value={sort} onChange={(e) => order(e.target.value)} aria-label="Sort posts">
               <option>Newest</option>
               <option value="Price ↑">Price low to high</option>
@@ -896,7 +903,7 @@ function Catalog({ mine, authenticated, navigate, onDeal }) {
         </div>
       )}
       {visible.length ? (
-        <div className={list ? 'listings list-layout' : 'listings'}>
+        <div className={'listings market-listings' + (list ? ' list-layout' : '')}>
           {visible.map((p) => (
             <article className="listing" key={p.id}>
               <button className="listing-body" onClick={() => open({ type: 'detail', post: p })}>

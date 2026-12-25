@@ -111,7 +111,10 @@ export function DealAlerts({ alerts, openDeal, refresh }) {
     }
   }
   return (
-    <section className="relife-card divide-y divide-white/10 rounded-2xl" aria-label="Transaction alerts">
+    <section
+      className="deal-alerts relife-card divide-y divide-white/10 rounded-2xl"
+      aria-label="Transaction alerts"
+    >
       {error && (
         <p role="alert" className="error p-4 text-sm">
           {error}

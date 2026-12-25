@@ -48,7 +48,7 @@ function Owners({ data, post }) {
           </span>
         ))}
       </div>
-      <form className={row} onSubmit={add}>
+      <form className={row + ' admin-actions'} onSubmit={add}>
         <input
           className={field + ' max-w-xs'}
           name="discordId"
@@ -240,7 +240,7 @@ export function AppUpdates({ data, post }) {
           <textarea className={field} name="updateNotes" rows={3} defaultValue={c.updateNotes} />
         </Field>
         <Toggle name="forceUpdate" label="Require update" defaultChecked={c.forceUpdate} />
-        <div className={row}>
+        <div className={row + ' admin-actions'}>
           <button className={secondary}>Save only</button>
           <button className={primary} value="push">
             <Rocket size={15} />

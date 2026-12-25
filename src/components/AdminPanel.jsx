@@ -80,7 +80,7 @@ export default function AdminPanel({ isOwner, permissions = [] }) {
 
   if (!current) return null;
   return (
-    <div className="space-y-5 text-sm text-white [overflow-wrap:anywhere]">
+    <div className="admin-panel space-y-5 text-sm text-white [overflow-wrap:anywhere]">
       <AdminTabs
         tabs={tabs}
         current={current}

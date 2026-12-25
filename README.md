@@ -7,6 +7,12 @@ React, Vite, Tailwind and serverless functions. The official store handles payme
 Run `npm ci` to install dependencies and `npm run dev` for the Vite frontend. Use a configured serverless environment for the API.
 Run `npm test` for the Node tests and `npm run build` to generate `dist`.
 
+## Mobile and seasonal display
+
+Phones and tablets up to 900px wide use bottom navigation. **Menu** opens the full navigation and **Deals** opens Transactions. In an open chat, expand **Details and payment** to see the selected transfer method.
+
+The Products and Marketplace banners follow Manila time. Christmas runs December 1–30 and New Year runs December 31–January 6. The regular layout returns January 7. The schedule in [season.js](src/lib/season.js) only changes presentation. The artwork is local and falling snow respects reduced motion.
+
 ## Owner and Staff
 
 In **Management → Members**, use **Add role** or **Edit roles** on a verified member with a linked Discord account. Owners can grant or revoke Staff and Verified Seller independently. Verified Seller lets buyers choose a direct transaction.

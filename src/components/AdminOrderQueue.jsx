@@ -43,7 +43,7 @@ function OrderReview({ order, review }) {
         />
       </Field>
       {highlights.map((h) => (
-        <div key={h.id} className="flex flex-col gap-2 sm:flex-row">
+        <div key={h.id} className="admin-highlight flex flex-col gap-2 sm:flex-row">
           <input
             aria-label="Highlight label"
             className={field + ' sm:max-w-44'}
@@ -69,7 +69,7 @@ function OrderReview({ order, review }) {
           </button>
         </div>
       ))}
-      <div className={toolbar}>
+      <div className={toolbar + ' admin-actions'}>
         <button
           className={secondary}
           disabled={highlights.length >= 20}
@@ -78,7 +78,7 @@ function OrderReview({ order, review }) {
           <Plus size={14} />
           Add highlight
         </button>
-        <div className={row}>
+        <div className={row + ' admin-review'}>
           <button className={danger} onClick={() => send('rejectOrder')}>
             Reject
           </button>
@@ -139,8 +139,13 @@ export default function AdminOrderQueue({ orders, review, setError }) {
 
   return (
     <>
-      <div className={toolbar}>
-        <SearchBox value={query} setValue={setQuery} label="Search orders, buyers or references" />
+      <div className={toolbar + ' admin-filters'}>
+        <SearchBox
+          value={query}
+          setValue={setQuery}
+          label="Search orders, buyers or references"
+          placeholder="Order, buyer or reference"
+        />
         <select
           aria-label="Order status"
           className={field + ' max-w-40'}
@@ -160,7 +165,10 @@ export default function AdminOrderQueue({ orders, review, setError }) {
             <div className="min-w-0 space-y-1">
               <div className={row}>
                 <span className={muted}>
-                  {o.id} · {new Date(o.createdAt).toLocaleString()}
+                  {o.id} <span className="hidden sm:inline">· </span>
+                  <time className="block sm:inline" dateTime={o.createdAt}>
+                    {new Date(o.createdAt).toLocaleString()}
+                  </time>
                 </span>
                 <span
                   className={

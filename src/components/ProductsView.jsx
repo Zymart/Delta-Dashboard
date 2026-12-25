@@ -98,6 +98,7 @@ function Checkout({ p, close, done }) {
                 </button>
                 <input
                   id="qty"
+                  inputMode="numeric"
                   className="field !w-20 text-center"
                   type="number"
                   min="1"
@@ -247,11 +248,20 @@ export default function ProductsView({
           {loading ? 'Loading products…' : 'No products available'}
         </div>
       ) : (
-        <div className="listings">
+        <div className="listings official-products">
           {products.map((p, i) => (
             <article className="listing flex flex-col" key={p.id}>
               {p.bannerImage ? (
-                <img className="cover" alt="" src={p.bannerImage} />
+                <div className="cover product-art">
+                  <img aria-hidden="true" alt="" src={p.bannerImage} />
+                  <img
+                    alt=""
+                    src={p.bannerImage}
+                    onLoad={({ currentTarget: image }) =>
+                      image.classList.toggle('product-icon', image.naturalWidth === image.naturalHeight)
+                    }
+                  />
+                </div>
               ) : (
                 <div
                   className="cover plan-art"
@@ -264,7 +274,7 @@ export default function ProductsView({
                   </div>
                 </div>
               )}
-              <div className="flex flex-1 flex-col gap-4 p-5">
+              <div className="product-details flex flex-1 flex-col gap-4 p-5">
                 <div className="flex-1 space-y-1">
                   {p.bannerImage && p.includeRelifeSub && (
                     <span className="text-xs font-medium text-zinc-400">
