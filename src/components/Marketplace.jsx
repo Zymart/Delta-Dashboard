@@ -6,6 +6,8 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Crown,
+  Headphones,
   ImagePlus,
   LayoutGrid,
   List,
@@ -13,6 +15,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Shield,
   ShoppingBag,
   Store,
   TriangleAlert,
@@ -33,10 +36,33 @@ const pesos = new Intl.NumberFormat('en-PH', {
   trailingZeroDisplay: 'stripIfInteger',
 });
 const colors = ['#ff9494', '#a8bcff', '#f2bd73', '#79dec3', '#c49bff', '#f4a3c9'];
+const ROLE_META = {
+  owner: {
+    label: 'Owner',
+    Icon: Crown,
+    className: 'border-amber-400/35 bg-amber-400/15 text-amber-200',
+  },
+  staff: {
+    label: 'Staff',
+    Icon: Shield,
+    className: 'border-rose-400/35 bg-rose-400/15 text-rose-200',
+  },
+  support: {
+    label: 'Support',
+    Icon: Headphones,
+    className: 'border-cyan-400/35 bg-cyan-400/15 text-cyan-200',
+  },
+};
+
+function isTrustedRole(role) {
+  return role === 'owner' || role === 'staff' || role === 'support';
+}
+
 function Seller({ store }) {
   const color = colors[store.owner.charCodeAt(0) % colors.length];
+  const roleBadge = ROLE_META[store.role];
   return (
-    <span className="seller">
+    <span className="seller flex-wrap">
       <span className="avatar" style={{ color, background: color + '20' }}>
         {store.owner[0].toUpperCase()}
       </span>
@@ -44,6 +70,17 @@ function Seller({ store }) {
       {store.verified && (
         <span role="img" title="Verified seller" aria-label="Verified seller">
           <BadgeCheck size={17} className="fill-sky-400 text-[#101115]" aria-hidden="true" />
+        </span>
+      )}
+      {roleBadge && (
+        <span
+          className={
+            'inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold leading-none ' +
+            roleBadge.className
+          }
+        >
+          <roleBadge.Icon size={11} aria-hidden="true" />
+          {roleBadge.label}
         </span>
       )}
     </span>
@@ -237,9 +274,76 @@ function PrivateEditor({ id, save, cancel }) {
   );
 }
 
+function PostChoices({ options, onChange }) {
+  const update = (index, field, value) =>
+    onChange(options.map((opt, i) => (index === i ? { ...opt, [field]: value } : opt)));
+
+  return (
+    <fieldset className="min-w-0 border-t border-white/10 pt-4">
+      <div className="bar">
+        <h3 className="text-sm font-semibold">Choices / Packages (optional)</h3>
+        {options.length < 20 && (
+          <button
+            type="button"
+            className="link min-h-9"
+            onClick={() => onChange([...options, { label: '', price: '' }])}
+          >
+            <Plus size={16} /> Add choice
+          </button>
+        )}
+      </div>
+      <p className="muted text-xs leading-5">
+        Let buyers pick a package or tier (e.g. 7 days pilot — ₱100, 14 days pilot — ₱180).
+      </p>
+      {options.map((opt, index) => (
+        <div key={index} className="mt-3 flex items-start gap-2">
+          <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[2fr_1fr] sm:gap-3">
+            <label>
+              Choice {index + 1}
+              <input
+                className="field"
+                placeholder="e.g. 7 days pilot"
+                maxLength={80}
+                required
+                value={opt.label}
+                onChange={(e) => update(index, 'label', e.target.value)}
+              />
+            </label>
+            <label>
+              Price (₱)
+              <input
+                className="field"
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.01"
+                max="99999999.99"
+                placeholder="100"
+                required
+                value={opt.price}
+                onChange={(e) => update(index, 'price', e.target.value)}
+              />
+            </label>
+          </div>
+          <button
+            type="button"
+            aria-label={'Remove choice ' + (index + 1)}
+            className="icon-btn mt-7"
+            onClick={() => onChange(options.filter((_, i) => i !== index))}
+          >
+            <X size={17} />
+          </button>
+        </div>
+      ))}
+    </fieldset>
+  );
+}
+
 function PostForm({ post, save, cancel }) {
   const [banner, setBanner] = useState(post?.banner || '');
   const [images, setImages] = useState(post?.images || []);
+  const [price, setPrice] = useState(post?.price ?? '');
+  const [options, setOptions] = useState(post?.options?.length ? post.options : []);
   const [methods, setMethods] = useState(
     post?.paymentMethods?.length ? post.paymentMethods : [{ label: '', details: '' }],
   );
@@ -249,6 +353,11 @@ function PostForm({ post, save, cancel }) {
   const warning = useRef(null);
   const bannerPicker = useRef(null);
   const galleryPicker = useRef(null);
+  const hasChoices = options.some((o) => String(o.label || '').trim() || String(o.price ?? '').trim());
+  const minChoicePrice = options
+    .map((o) => Number(o.price))
+    .filter((n) => Number.isFinite(n) && n >= 0)
+    .reduce((min, n) => (min == null || n < min ? n : min), null);
   useEffect(() => {
     if (error) warning.current?.scrollIntoView({ block: 'center' });
   }, [error]);
@@ -294,10 +403,11 @@ function PostForm({ post, save, cancel }) {
               id: post?.id,
               updatedAt: post?.updatedAt,
               ...fields,
-              price: Number(fields.price),
+              price: hasChoices && minChoicePrice != null ? minChoicePrice : Number(price),
               stock: Number(fields.stock),
               banner,
               images,
+              options: options.map((o) => ({ label: o.label, price: Number(o.price) })),
               paymentMethods: methods,
             },
       );
@@ -386,18 +496,20 @@ function PostForm({ post, save, cancel }) {
             </label>
             <div className="grid grid-cols-2 gap-3">
               <label>
-                Price (₱)
+                {hasChoices ? 'Base price (auto)' : 'Price (₱)'}
                 <input
                   className="field"
                   name="price"
                   type="number"
                   inputMode="decimal"
-                  defaultValue={post?.price}
+                  value={hasChoices ? (minChoicePrice ?? '') : price}
+                  onChange={(e) => setPrice(e.target.value)}
+                  disabled={hasChoices}
                   min="0"
                   step="0.01"
                   max="99999999.99"
                   placeholder="0.00"
-                  required
+                  required={!hasChoices}
                 />
               </label>
               <label>
@@ -430,6 +542,7 @@ function PostForm({ post, save, cancel }) {
             </label>
           </div>
         </div>
+        <PostChoices options={options} onChange={setOptions} />
         <PaymentMethods methods={methods} onChange={setMethods} />
         {error && (
           <p role="alert" ref={warning} className="error">
@@ -473,24 +586,33 @@ function PostForm({ post, save, cancel }) {
   );
 }
 
-function Buy({ post, store, cancel, onDeal }) {
+function Buy({ post, store, initialOptionIndex = 0, cancel, onDeal }) {
+  const choices = Array.isArray(post.options) ? post.options : [];
+  const [optionIndex, setOptionIndex] = useState(
+    choices.length ? Math.min(initialOptionIndex, choices.length - 1) : 0,
+  );
   const [quantity, setQuantity] = useState('1');
   const [methodIndex, setMethodIndex] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const count = Number(quantity);
   const valid = Number.isInteger(count) && count > 0 && count <= post.stock;
+  const activeOption = choices.length ? choices[optionIndex] : null;
+  const unitPrice = activeOption ? activeOption.price : post.price;
+  const trustedRole = isTrustedRole(store.role);
+  const canDirect = store.verified || trustedRole;
 
   async function submit(event) {
     event.preventDefault();
     if (!valid || busy) return;
-    const midman = !store.verified || event.nativeEvent.submitter?.value === 'midman';
+    const midman = trustedRole ? false : !canDirect || event.nativeEvent.submitter?.value === 'midman';
     setBusy(true);
     setError('');
     try {
       const { deal } = await request('deals', {
         action: 'buy',
         postId: post.id,
+        ...(choices.length ? { optionIndex } : {}),
         quantity: count,
         methodIndex,
         midman,
@@ -513,7 +635,7 @@ function Buy({ post, store, cancel, onDeal }) {
             <Seller store={store} />
           </div>
         </div>
-        {!store.verified && (
+        {!canDirect && (
           <div
             role="alert"
             className="flex gap-3 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-amber-200"
@@ -525,10 +647,34 @@ function Buy({ post, store, cancel, onDeal }) {
             </div>
           </div>
         )}
+        {choices.length > 0 && (
+          <fieldset className="space-y-2">
+            <legend className="mb-1 text-sm font-medium">Choose option</legend>
+            {choices.map((opt, idx) => (
+              <label
+                key={idx}
+                className="!flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/15 p-3 has-checked:border-[#ff686e] has-checked:bg-[#ff686e]/5"
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <input
+                    type="radio"
+                    name="marketOption"
+                    className="accent-[#ff686e]"
+                    checked={optionIndex === idx}
+                    disabled={busy}
+                    onChange={() => setOptionIndex(idx)}
+                  />
+                  <span className="truncate font-medium">{opt.label}</span>
+                </span>
+                <span className="shrink-0 font-semibold tabular-nums text-white">{pesos.format(opt.price)}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
         <div className="bar market-quantity">
           <div>
             <label htmlFor="quantity">Quantity</label>
-            <span className="muted">{pesos.format(post.price)} each</span>
+            <span className="muted">{pesos.format(unitPrice)} each</span>
           </div>
           <div className="flex items-center gap-1 rounded-xl border border-white/10">
             <button
@@ -581,7 +727,7 @@ function Buy({ post, store, cancel, onDeal }) {
         </label>
         <div className="bar">
           <span>Total</span>
-          <b className="price">{valid ? pesos.format((Math.round(post.price * 100) * count) / 100) : '—'}</b>
+          <b className="price">{valid ? pesos.format((Math.round(unitPrice * 100) * count) / 100) : '—'}</b>
         </div>
         {error && (
           <p role="alert" className="error">
@@ -592,10 +738,12 @@ function Buy({ post, store, cancel, onDeal }) {
           <button className="link mr-auto min-h-10" type="button" disabled={busy} onClick={cancel}>
             Cancel
           </button>
-          <button className={store.verified ? 'btn' : 'btn primary'} value="midman" disabled={!valid || busy}>
-            <UserRoundPlus size={16} /> Call midman
-          </button>
-          {store.verified && (
+          {!trustedRole && (
+            <button className={canDirect ? 'btn' : 'btn primary'} value="midman" disabled={!valid || busy}>
+              <UserRoundPlus size={16} /> Call midman
+            </button>
+          )}
+          {canDirect && (
             <button className="btn primary" value="direct" disabled={!valid || busy}>
               Buy now
             </button>
@@ -608,9 +756,12 @@ function Buy({ post, store, cancel, onDeal }) {
 
 function Details({ post, store, close, visit, edit, buy, authenticated }) {
   const [current, select] = useState(0);
+  const [pickedOption, setPickedOption] = useState(0);
   const [copied, setCopied] = useState(false);
   const [zoom, setZoom] = useState(false);
   const pictures = [post.banner, ...post.images];
+  const choices = Array.isArray(post.options) ? post.options : [];
+  const activeOption = choices.length ? choices[pickedOption] || choices[0] : null;
   return (
     <Dialog title="Product details" close={close} wide>
       <div className="post-columns detail market-details">
@@ -640,9 +791,31 @@ function Details({ post, store, close, visit, edit, buy, authenticated }) {
         <div className="min-w-0 space-y-4">
           <h2 className="page-title">{post.name}</h2>
           <div className="bar">
-            <b className="price">{pesos.format(post.price)}</b>
+            <b className="price">{pesos.format(activeOption ? activeOption.price : post.price)}</b>
             <Stock value={post.stock} />
           </div>
+          {choices.length > 0 && (
+            <div className="space-y-2">
+              <p className="muted text-xs font-medium">Available choices</p>
+              <div className="flex flex-wrap gap-2">
+                {choices.map((opt, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setPickedOption(idx)}
+                    className={
+                      'cursor-pointer rounded-xl border px-3 py-1.5 text-xs transition ' +
+                      (pickedOption === idx
+                        ? 'border-[#ff686e] bg-[#ff686e]/15 text-white'
+                        : 'border-white/15 bg-white/[0.04] text-zinc-300 hover:border-white/30')
+                    }
+                  >
+                    {opt.label} · <b>{pesos.format(opt.price)}</b>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-300">{post.description}</p>
           {post.paymentMethods.length ? (
             <p className="text-sm">
@@ -687,7 +860,7 @@ function Details({ post, store, close, visit, edit, buy, authenticated }) {
             ) : (
               <button
                 className="btn primary"
-                onClick={buy}
+                onClick={() => buy(pickedOption)}
                 disabled={!post.stock || !post.paymentMethods.length}
               >
                 <ShoppingBag size={16} />
@@ -914,9 +1087,17 @@ function Catalog({ mine, authenticated, navigate, onDeal }) {
                   </strong>
                   <Seller store={byId.get(p.storeId)} />
                   <span className="bar">
-                    <b className="price">{pesos.format(p.price)}</b>
+                    <b className="price">
+                      {p.options?.length > 1 ? 'From ' : ''}
+                      {pesos.format(p.price)}
+                    </b>
                     <Stock value={p.stock} />
                   </span>
+                  {p.options?.length > 0 && (
+                    <span className="muted text-xs">
+                      {p.options.length} {p.options.length === 1 ? 'choice' : 'choices'}
+                    </span>
+                  )}
                 </span>
               </button>
               {manage && (
@@ -969,6 +1150,7 @@ function Catalog({ mine, authenticated, navigate, onDeal }) {
         <Buy
           post={selected}
           store={byId.get(selected.storeId)}
+          initialOptionIndex={modal.optionIndex ?? 0}
           cancel={() => open({ type: 'detail', post: selected })}
           onDeal={onDeal}
         />
@@ -979,8 +1161,10 @@ function Catalog({ mine, authenticated, navigate, onDeal }) {
           store={byId.get(selected.storeId)}
           close={close}
           authenticated={authenticated}
-          buy={() =>
-            authenticated ? open({ type: 'buy', post: selected }) : navigate('/login?next=/marketplace')
+          buy={(optionIndex = 0) =>
+            authenticated
+              ? open({ type: 'buy', post: selected, optionIndex })
+              : navigate('/login?next=/marketplace')
           }
           visit={() => {
             close();

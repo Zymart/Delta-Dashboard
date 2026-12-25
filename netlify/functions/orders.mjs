@@ -18,6 +18,7 @@ import {
 import { convertToUsd } from './lib/fx.mjs';
 import { generateLicenseKey, hashRefNo, normalizeRefNo, validateImageDataUrl } from './lib/crypto.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
+import { storeIdFor } from './lib/identity.mjs';
 import { getAccess } from './lib/roles.mjs';
 
 const MAX_PENDING_PER_USER = 5;
@@ -49,6 +50,9 @@ function sanitizeOrder(o, includePrivate = false) {
     id: o.id,
     productId: o.productId,
     productName: o.productName,
+    optionId: o.optionId || '',
+    optionLabel: o.optionLabel || '',
+    chatDealId: o.chatDealId || '',
     includeRelifeSub: Boolean(o.includeRelifeSub),
     relifeTier: o.relifeTier || 'standard',
     relifeDays: Number(o.relifeDays || 0),
@@ -204,11 +208,75 @@ export async function handleOrders(req, store) {
       const method = (product.paymentOptions || []).find((m) => m.id === paymentMethodId);
       if (!method) return json({ error: 'Selected payment option is unavailable.' }, 400);
 
-      const unitPrice = Math.round(Number(product.price || 0) * 100) / 100;
+      const productOptions = Array.isArray(product.options) ? product.options : [];
+      let selectedOption = null;
+      if (productOptions.length > 0) {
+        const requestedOptionId = String(body.optionId || '').trim();
+        selectedOption = productOptions.find((o) => o.id === requestedOptionId);
+        if (!selectedOption) {
+          return json({ error: 'Please select a valid product option.' }, 400);
+        }
+      }
+
+      const unitPrice = Math.round(Number(selectedOption ? selectedOption.price : product.price || 0) * 100) / 100;
       const totalPrice = Math.round(unitPrice * qty * 100) / 100;
       const totalPriceUsd = await convertToUsd(totalPrice, product.currency);
+      const effectiveRelifeDays =
+        selectedOption && selectedOption.relifeDays != null
+          ? Number(selectedOption.relifeDays)
+          : Number(product.relifeDays || 0);
 
       const orderId = `ORD-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
+      const optionLabel = selectedOption ? selectedOption.label : '';
+      let chatDealId = '';
+      if (product.createChatOnOrder) {
+        chatDealId = crypto.randomBytes(16).toString('hex');
+        const buyerName = String(session.globalName || session.username || session.email || 'Buyer');
+        const displayName = optionLabel ? `${product.name} (${optionLabel})` : product.name;
+        const chatDeal = {
+          id: chatDealId,
+          kind: 'store_order',
+          orderId,
+          postId: '',
+          name: displayName,
+          optionLabel,
+          quantity: qty,
+          price: unitPrice,
+          currency: product.currency || 'PHP',
+          payment: {
+            label: method.label,
+            details: `Order ${orderId} · Ref: ${normRef}`,
+          },
+          buyer: {
+            id: storeIdFor(session),
+            name: buyerName,
+            username: String(session.username || ''),
+          },
+          seller: {
+            id: 'official_store',
+            name: 'ReLife Store',
+            username: '',
+          },
+          mediated: false,
+          midman: null,
+          status: 'active',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          messages: [
+            {
+              id: crypto.randomBytes(5).toString('hex'),
+              name: 'ReLife Store',
+              role: 'owner',
+              author: 'official_store',
+              text: `Order ${orderId} placed for ${displayName} × ${qty} (${product.currency || 'PHP'} ${totalPrice.toLocaleString()}). Staff or Owner will assist you here shortly.`,
+              createdAt: nowIso,
+            },
+          ],
+          vouches: [],
+        };
+        await store.setJson(`marketplace/deals/${chatDealId}`, chatDeal);
+      }
+
       const order = {
         id: orderId,
         accountId: String(session.accountId || ''),
@@ -218,10 +286,13 @@ export async function handleOrders(req, store) {
         discordGlobalName: String(session.globalName || session.username || ''),
         productId: product.id,
         productName: product.name,
+        optionId: selectedOption ? selectedOption.id : '',
+        optionLabel,
+        chatDealId,
         includeRelifeSub: Boolean(product.includeRelifeSub),
         relifeTier: 'standard',
         relifeMaxClones: 9,
-        relifeDays: Number(product.relifeDays || 0),
+        relifeDays: effectiveRelifeDays,
         quantity: qty,
         currency: product.currency || 'USD',
         unitPrice,
@@ -315,7 +386,10 @@ export async function handleOrders(req, store) {
         // Always reflect the latest product timer/include setting if present
         if (typeof products[pIdx].includeRelifeSub === 'boolean') {
           includeSub = products[pIdx].includeRelifeSub;
-          subDays = Number(products[pIdx].relifeDays ?? subDays);
+          const matchedOpt = order.optionId
+            ? (products[pIdx].options || []).find((o) => o.id === order.optionId)
+            : null;
+          subDays = Number(matchedOpt?.relifeDays ?? products[pIdx].relifeDays ?? subDays);
         }
         products[pIdx].stock = curStock - orderQty;
         products[pIdx].updatedAt = nowIso;

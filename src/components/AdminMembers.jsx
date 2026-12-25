@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Crown,
   Handshake,
+  Headphones,
   KeyRound,
   Package,
   Plus,
@@ -32,39 +33,86 @@ import {
   toolbar,
 } from './AdminControls.jsx';
 
-const STAFF_ACCESS = [
-  ['members', 'Members', 'View, ban, unban and unlock member accounts.', Users],
-  ['keys', 'License keys', 'Create, extend, ban and delete standard keys. Reset device locks.', KeyRound],
-  ['products', 'Products', 'Edit official products, stock, prices and payment methods.', Package],
-  ['orders', 'Orders', 'View receipts, approve or reject orders and send deliveries.', ReceiptText],
-  ['midman', 'Midman', 'Receive marketplace requests and mediate transactions.', Handshake],
+const KEY_SUB_PERMS = ['keys_reset_hwid', 'keys_ban', 'keys_create', 'keys_time', 'keys_delete'];
+
+const PERMISSION_SECTIONS = [
+  {
+    title: 'Store & Marketplace',
+    items: [
+      ['products', 'Products', 'Edit official products, choices, stock, prices and payment methods.', Package],
+      ['orders', 'Orders', 'View receipts, approve or reject orders and reply in order chats.', ReceiptText],
+      ['midman', 'Midman', 'Receive marketplace requests and mediate transactions.', Handshake],
+    ],
+  },
+  {
+    title: 'Moderation',
+    items: [['members', 'Members', 'View, ban, unban and unlock member accounts.', Users]],
+  },
+  {
+    title: 'License Keys',
+    items: [
+      ['keys_reset_hwid', 'Reset HWID', 'View standard keys and reset device locks (HWID).', KeyRound],
+      ['keys_ban', 'Ban / Unban keys', 'Ban or unban standard license keys.', KeyRound],
+      ['keys_create', 'Create keys', 'Generate new standard license keys.', KeyRound],
+      ['keys_time', 'Change / Add time', 'Add, subtract, set days, or bulk edit key duration.', KeyRound],
+      ['keys_delete', 'Delete keys', 'Permanently delete standard license keys.', KeyRound],
+    ],
+  },
 ];
 
-export function StaffPermissions({ permissions, users, post, showStaff }) {
-  const [draft, setDraft] = useState(permissions);
-  const dirty = draft.length !== permissions.length || draft.some((id) => !permissions.includes(id));
-  const count = users.filter((u) => u.role === 'staff').length;
+const ALL_PERMISSION_ITEMS = PERMISSION_SECTIONS.flatMap((section) => section.items);
+
+function expandLegacyPermissions(list = []) {
+  const set = new Set(list);
+  if (set.has('keys')) {
+    set.delete('keys');
+    for (const sub of KEY_SUB_PERMS) set.add(sub);
+  }
+  return Array.from(set);
+}
+
+function summarizePermissions(list = []) {
+  const expanded = expandLegacyPermissions(list);
+  const labels = ALL_PERMISSION_ITEMS.filter(([id]) => expanded.includes(id)).map(([, label]) => label);
+  return labels.join(' · ') || 'No permissions enabled';
+}
+
+function PermissionEditor({ title, roleCount, roleLabel, action, permissions, post, showRole }) {
+  const normalized = expandLegacyPermissions(permissions);
+  const [draft, setDraft] = useState(normalized);
+  const dirty = draft.length !== normalized.length || draft.some((id) => !normalized.includes(id));
+
+  function togglePerm(id, checked) {
+    setDraft((prev) => (checked ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((p) => p !== id)));
+  }
 
   return (
     <section className={card}>
       <div className={toolbar}>
-        <h3 className={heading}>Staff permissions</h3>
-        <button type="button" onClick={showStaff} className={secondary}>
+        <h3 className={heading}>{title}</h3>
+        <button type="button" onClick={showRole} className={secondary}>
           <Users size={16} />
-          View staff ({count})
+          View {roleLabel} ({roleCount})
         </button>
       </div>
-      <div className="divide-y divide-white/10 border-y border-white/10">
-        {STAFF_ACCESS.map(([id, label, detail, Icon]) => (
-          <div className="flex items-center gap-4 py-2" key={id}>
-            <Icon size={18} className="hidden shrink-0 text-[#acadb7] sm:block" />
-            <div className="flex-1">
-              <Toggle
-                label={label}
-                detail={detail}
-                checked={draft.includes(id)}
-                onChange={(e) => setDraft(e.target.checked ? [...draft, id] : draft.filter((p) => p !== id))}
-              />
+      <div className="space-y-4">
+        {PERMISSION_SECTIONS.map((section) => (
+          <div key={section.title} className="space-y-1">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#9c9da8]">{section.title}</p>
+            <div className="divide-y divide-white/10 rounded-xl border border-white/10 bg-black/15 px-3">
+              {section.items.map(([id, label, detail, Icon]) => (
+                <div className="flex items-center gap-4 py-2" key={id}>
+                  <Icon size={18} className="hidden shrink-0 text-[#acadb7] sm:block" />
+                  <div className="flex-1">
+                    <Toggle
+                      label={label}
+                      detail={detail}
+                      checked={draft.includes(id)}
+                      onChange={(e) => togglePerm(id, e.target.checked)}
+                    />
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         ))}
@@ -74,19 +122,76 @@ export function StaffPermissions({ permissions, users, post, showStaff }) {
           type="button"
           className={primary}
           disabled={!dirty}
-          onClick={() =>
-            post({ action: 'setStaffPermissions', permissions: draft }, 'Staff permissions saved.')
-          }
+          onClick={() => post({ action, permissions: draft }, title + ' saved.')}
         >
           Save permissions
         </button>
         {dirty && (
-          <button className={secondary} onClick={() => setDraft(permissions)}>
+          <button type="button" className={secondary} onClick={() => setDraft(normalized)}>
             Discard
           </button>
         )}
       </div>
     </section>
+  );
+}
+
+export function StaffPermissions({
+  permissions,
+  supportPermissions = [],
+  users,
+  post,
+  showStaff,
+  showSupport,
+}) {
+  const [roleTab, setRoleTab] = useState('staff');
+  const staffCount = users.filter((u) => u.role === 'staff').length;
+  const supportCount = users.filter((u) => u.role === 'support').length;
+
+  return (
+    <div className="space-y-4">
+      <div className={row}>
+        <button
+          type="button"
+          className={roleTab === 'staff' ? primary : secondary}
+          onClick={() => setRoleTab('staff')}
+        >
+          <Shield size={15} />
+          Staff ({staffCount})
+        </button>
+        <button
+          type="button"
+          className={roleTab === 'support' ? primary : secondary}
+          onClick={() => setRoleTab('support')}
+        >
+          <Headphones size={15} />
+          Support ({supportCount})
+        </button>
+      </div>
+      {roleTab === 'staff' ? (
+        <PermissionEditor
+          key={'staff:' + permissions.join(',')}
+          title="Staff permissions"
+          roleLabel="staff"
+          roleCount={staffCount}
+          action="setStaffPermissions"
+          permissions={permissions}
+          post={post}
+          showRole={showStaff}
+        />
+      ) : (
+        <PermissionEditor
+          key={'support:' + supportPermissions.join(',')}
+          title="Support permissions"
+          roleLabel="support"
+          roleCount={supportCount}
+          action="setSupportPermissions"
+          permissions={supportPermissions}
+          post={post}
+          showRole={showSupport}
+        />
+      )}
+    </div>
   );
 }
 
@@ -112,6 +217,13 @@ function RoleBadge({ role }) {
         Staff
       </span>
     );
+  if (role === 'support')
+    return (
+      <span className={row + ' text-xs font-semibold text-cyan-300'}>
+        <Headphones size={14} />
+        Support
+      </span>
+    );
   return <span className={muted}>Member</span>;
 }
 
@@ -119,7 +231,19 @@ function eligible(user) {
   return user.emailVerified && user.discordId && !user.banned;
 }
 
-export function Members({ users, isOwner, permissions, post, busy, error, filter, setFilter, clearNotice }) {
+export function Members({
+  users,
+  isOwner,
+  isStaff,
+  permissions,
+  supportPermissions = [],
+  post,
+  busy,
+  error,
+  filter,
+  setFilter,
+  clearNotice,
+}) {
   const [query, setQuery] = useState('');
   const [target, setTarget] = useState(null);
   const needle = query.trim().toLowerCase();
@@ -131,15 +255,21 @@ export function Members({ users, isOwner, permissions, post, busy, error, filter
         .toLowerCase()
         .includes(needle),
   );
-  const allowed = STAFF_ACCESS.filter(([id]) => permissions.includes(id));
 
-  async function saveRole(isSeller) {
-    const remove = isSeller ? target.isVerifiedSeller : target.role === 'staff';
-    const body = isSeller
-      ? { action: 'setVerifiedSeller', verified: !remove }
-      : { action: 'setMemberRole', role: remove ? 'member' : 'staff' };
-    const message = (isSeller ? 'Verified Seller' : 'Staff') + (remove ? ' role removed.' : ' role added.');
-    if (await post({ ...body, accountId: target.id }, message)) setTarget(null);
+  async function saveVerified() {
+    const remove = target.isVerifiedSeller;
+    const message = 'Verified Seller' + (remove ? ' role removed.' : ' role added.');
+    if (await post({ action: 'setVerifiedSeller', verified: !remove, accountId: target.id }, message)) {
+      setTarget(null);
+    }
+  }
+
+  async function saveMemberRole(nextRole) {
+    const label = nextRole === 'staff' ? 'Staff' : nextRole === 'support' ? 'Support' : 'Member';
+    const message = nextRole === 'member' ? 'Role removed.' : label + ' role assigned.';
+    if (await post({ action: 'setMemberRole', role: nextRole, accountId: target.id }, message)) {
+      setTarget(null);
+    }
   }
 
   return (
@@ -155,6 +285,7 @@ export function Members({ users, isOwner, permissions, post, busy, error, filter
           <option value="all">All roles</option>
           <option value="member">Member</option>
           <option value="verified">Verified Seller</option>
+          <option value="support">Support</option>
           <option value="staff">Staff</option>
           <option value="owner">Owner</option>
         </select>
@@ -162,9 +293,13 @@ export function Members({ users, isOwner, permissions, post, busy, error, filter
       <div className={panel + ' divide-y divide-white/10'}>
         {matches.length === 0 && <p className={empty}>No matching members.</p>}
         {matches.map((u) => {
-          const isStaff = u.role === 'staff';
-          const canModerate = u.role !== 'owner' && (!isStaff || isOwner);
-          const hasRole = isStaff || u.isVerifiedSeller;
+          const canModerate =
+            isOwner
+              ? u.role !== 'owner'
+              : isStaff
+                ? u.role === 'member' || u.role === 'support'
+                : u.role === 'member';
+          const hasRole = u.role === 'staff' || u.role === 'support' || u.isVerifiedSeller;
           const canEdit = hasRole || eligible(u);
           const name = u.discordGlobalName || u.discordUsername || u.email;
           const manage = (subAction) =>
@@ -230,20 +365,21 @@ export function Members({ users, isOwner, permissions, post, busy, error, filter
                       Unlock
                     </button>
                   )}
-                  {canModerate && (u.banned ? (
-                    <button className={secondary} onClick={() => manage('unban')}>
-                      <CheckCircle2 size={15} />
-                      Unban
-                    </button>
-                  ) : (
-                    <button
-                      className={danger}
-                      onClick={() => window.confirm('Ban ' + name + ' and sign them out?') && manage('ban')}
-                    >
-                      <Ban size={15} />
-                      Ban
-                    </button>
-                  ))}
+                  {canModerate &&
+                    (u.banned ? (
+                      <button className={secondary} onClick={() => manage('unban')}>
+                        <CheckCircle2 size={15} />
+                        Unban
+                      </button>
+                    ) : (
+                      <button
+                        className={danger}
+                        onClick={() => window.confirm('Ban ' + name + ' and sign them out?') && manage('ban')}
+                      >
+                        <Ban size={15} />
+                        Ban
+                      </button>
+                    ))}
                 </div>
               )}
             </article>
@@ -264,29 +400,44 @@ export function Members({ users, isOwner, permissions, post, busy, error, filter
                 className={target.isVerifiedSeller ? danger : secondary}
                 disabled={busy || (!target.isVerifiedSeller && !eligible(target))}
                 aria-label={target.isVerifiedSeller ? 'Remove Verified Seller' : 'Add Verified Seller'}
-                onClick={() => saveRole(true)}
+                onClick={saveVerified}
               >
                 {target.isVerifiedSeller ? 'Remove' : 'Add'}
               </button>
             </div>
             {target.role !== 'owner' && (
-              <div className={toolbar + ' py-4'}>
-                <div className="min-w-0 flex-1 space-y-1">
-                  <RoleBadge role="staff" />
-                  <p className={muted}>
-                    {allowed.map(([, label]) => label).join(' · ') || 'No permissions enabled'}
-                  </p>
+              <>
+                <div className={toolbar + ' py-4'}>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <RoleBadge role="staff" />
+                    <p className={muted}>{summarizePermissions(permissions)}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className={target.role === 'staff' ? danger : secondary}
+                    disabled={busy || (target.role !== 'staff' && !eligible(target))}
+                    aria-label={target.role === 'staff' ? 'Remove Staff role' : 'Add Staff role'}
+                    onClick={() => saveMemberRole(target.role === 'staff' ? 'member' : 'staff')}
+                  >
+                    {target.role === 'staff' ? 'Remove' : 'Add'}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className={target.role === 'staff' ? danger : secondary}
-                  disabled={busy || (target.role !== 'staff' && !eligible(target))}
-                  aria-label={target.role === 'staff' ? 'Remove Staff role' : 'Add Staff role'}
-                  onClick={() => saveRole(false)}
-                >
-                  {target.role === 'staff' ? 'Remove' : 'Add'}
-                </button>
-              </div>
+                <div className={toolbar + ' py-4'}>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <RoleBadge role="support" />
+                    <p className={muted}>{summarizePermissions(supportPermissions)}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className={target.role === 'support' ? danger : secondary}
+                    disabled={busy || (target.role !== 'support' && !eligible(target))}
+                    aria-label={target.role === 'support' ? 'Remove Support role' : 'Add Support role'}
+                    onClick={() => saveMemberRole(target.role === 'support' ? 'member' : 'support')}
+                  >
+                    {target.role === 'support' ? 'Remove' : 'Add'}
+                  </button>
+                </div>
+              </>
             )}
           </div>
           <Status error={error} />

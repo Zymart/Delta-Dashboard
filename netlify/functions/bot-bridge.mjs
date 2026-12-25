@@ -25,7 +25,7 @@ import {
 } from './lib/store.mjs';
 import { applyKeyTimeChange, sanitizeKeyForClient } from './lib/license-core.mjs';
 import { json } from './lib/http.mjs';
-import { getAccess, isStaffAccount, ownerIds, staffPermissions } from './lib/roles.mjs';
+import { getAccess, hasKeyPermission, isStaffAccount, isSupportAccount, ownerIds } from './lib/roles.mjs';
 
 export const RELEASE_NOTES_CHANNEL_ID = '1585655471732293733';
 const RELIFE_APP_DOWNLOAD_URL =
@@ -158,6 +158,7 @@ export async function handleBotBridge(req, store) {
       role: actor.role,
       isOwner: actor.isOwner,
       isStaff: actor.isStaff,
+      isSupport: actor.isSupport,
       permissions: actor.permissions,
       account: actor.account
         ? {
@@ -471,8 +472,8 @@ export async function handleBotBridge(req, store) {
   }
 
   if (action === 'createKey') {
-    if (!can('keys')) {
-      return json({ ok: false, error: 'FORBIDDEN', message: 'Keys permission required.' }, 403);
+    if (!actor.isOwner && !hasKeyPermission(actor.permissions, 'createKey')) {
+      return json({ ok: false, error: 'FORBIDDEN', message: 'Create keys permission required.' }, 403);
     }
     const rawTier = String(body.tier || 'standard').toLowerCase();
     const tier = actor.isOwner && ['standard', 'pro', 'owner'].includes(rawTier) ? rawTier : 'standard';
@@ -519,10 +520,20 @@ export async function handleBotBridge(req, store) {
   }
 
   if (action === 'keyAction') {
-    if (!can('keys')) {
-      return json({ ok: false, error: 'FORBIDDEN', message: 'Keys permission required.' }, 403);
-    }
     const subAction = String(body.subAction || '').trim();
+    const permNeeded =
+      subAction === 'info'
+        ? 'view'
+        : subAction === 'extend'
+          ? 'time'
+          : subAction === 'resetHwid'
+            ? 'resetHwid'
+            : subAction === 'ban' || subAction === 'unban'
+              ? 'ban'
+              : 'view';
+    if (!actor.isOwner && !hasKeyPermission(actor.permissions, permNeeded)) {
+      return json({ ok: false, error: 'FORBIDDEN', message: 'Permission required for this key action.' }, 403);
+    }
     const key = String(body.key || '').trim().toUpperCase();
     if (!key) return json({ ok: false, error: 'Provide a license key.' }, 400);
     const rec = await store.getJson(`keys/${key}`);
@@ -570,7 +581,9 @@ export async function handleBotBridge(req, store) {
       ? 'owner'
       : (await isStaffAccount(store, acc.id))
         ? 'staff'
-        : 'member';
+        : (await isSupportAccount(store, acc.id))
+          ? 'support'
+          : 'member';
 
     if (subAction === 'info') {
       const [keys, orders] = await Promise.all([
@@ -601,8 +614,9 @@ export async function handleBotBridge(req, store) {
     if (getOwnerDiscordIds().has(targetId)) {
       return json({ ok: false, error: 'Cannot moderate a primary Root Owner.' }, 403);
     }
-    if (!actor.isOwner && targetRole !== 'member') {
-      return json({ ok: false, error: 'Staff can only moderate members.' }, 403);
+    const allowedTarget = actor.isOwner || (actor.isStaff ? (targetRole === 'member' || targetRole === 'support') : targetRole === 'member');
+    if (!allowedTarget) {
+      return json({ ok: false, error: 'Cannot moderate accounts with equal or higher role.' }, 403);
     }
     if (subAction === 'ban') {
       acc.banned = true;

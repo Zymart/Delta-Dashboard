@@ -123,7 +123,7 @@ function TimeEditor({ code, post, close }) {
   );
 }
 
-function KeyList({ keys, post }) {
+function KeyList({ keys, post, canTime, canResetHwid, canBan, canDelete }) {
   const [now, setNow] = useState(Date.now);
   const [editing, setEditing] = useState('');
   useEffect(() => {
@@ -162,11 +162,13 @@ function KeyList({ keys, post }) {
                 {k.lastSpoofReason && <p className="text-xs text-amber-300">{k.lastSpoofReason}</p>}
               </div>
               <div className={row + ' admin-key-actions'}>
-                <button className={secondary} onClick={() => setEditing(editing === k.key ? '' : k.key)}>
-                  <Clock size={14} />
-                  Time
-                </button>
-                {k.hwidBound && (
+                {canTime && (
+                  <button className={secondary} onClick={() => setEditing(editing === k.key ? '' : k.key)}>
+                    <Clock size={14} />
+                    Time
+                  </button>
+                )}
+                {canResetHwid && k.hwidBound && (
                   <button
                     className={secondary}
                     onClick={() =>
@@ -177,35 +179,39 @@ function KeyList({ keys, post }) {
                     Reset HWID
                   </button>
                 )}
-                <button
-                  className={banned ? secondary : danger}
-                  onClick={() => change('updateKey', { status: banned ? 'active' : 'banned' })}
-                >
-                  {banned ? (
-                    <>
-                      <CheckCircle2 size={14} />
-                      Unban
-                    </>
-                  ) : (
-                    <>
-                      <Ban size={14} />
-                      Ban
-                    </>
-                  )}
-                </button>
-                <button
-                  aria-label={'Delete key ' + k.key}
-                  className={danger}
-                  onClick={() =>
-                    window.confirm('Permanently delete ' + k.key + '?') &&
-                    post({ action: 'deleteKey', key: k.key }, 'Key deleted.')
-                  }
-                >
-                  <Trash2 size={16} />
-                </button>
+                {canBan && (
+                  <button
+                    className={banned ? secondary : danger}
+                    onClick={() => change('updateKey', { status: banned ? 'active' : 'banned' })}
+                  >
+                    {banned ? (
+                      <>
+                        <CheckCircle2 size={14} />
+                        Unban
+                      </>
+                    ) : (
+                      <>
+                        <Ban size={14} />
+                        Ban
+                      </>
+                    )}
+                  </button>
+                )}
+                {canDelete && (
+                  <button
+                    aria-label={'Delete key ' + k.key}
+                    className={danger}
+                    onClick={() =>
+                      window.confirm('Permanently delete ' + k.key + '?') &&
+                      post({ action: 'deleteKey', key: k.key }, 'Key deleted.')
+                    }
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                )}
               </div>
             </div>
-            {editing === k.key && <TimeEditor code={k.key} post={post} close={() => setEditing('')} />}
+            {canTime && editing === k.key && <TimeEditor code={k.key} post={post} close={() => setEditing('')} />}
           </article>
         );
       })}
@@ -213,10 +219,16 @@ function KeyList({ keys, post }) {
   );
 }
 
-export default function AdminKeys({ keys, post }) {
+export default function AdminKeys({ keys, post, isOwner = false, permissions = [] }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [editor, setEditor] = useState('');
+  const full = isOwner || permissions.includes('keys');
+  const canCreate = full || permissions.includes('keys_create');
+  const canTime = full || permissions.includes('keys_time');
+  const canResetHwid = full || permissions.includes('keys_reset_hwid');
+  const canBan = full || permissions.includes('keys_ban');
+  const canDelete = full || permissions.includes('keys_delete');
   const matches = keys.filter((k) => {
     if (filter === 'unclaimed' && k.isRedeemed) return false;
     if (filter === 'redeemed' && !k.isRedeemed) return false;
@@ -258,17 +270,23 @@ export default function AdminKeys({ keys, post }) {
             <option value="banned">Banned</option>
           </select>
         </div>
-        <div className={row + ' admin-actions'}>
-          <button className={secondary} onClick={() => setEditor(editor === 'bulk' ? '' : 'bulk')}>
-            Bulk edit time
-          </button>
-          <button className={primary} onClick={() => setEditor(editor === 'create' ? '' : 'create')}>
-            <Plus size={16} />
-            Create keys
-          </button>
-        </div>
+        {(canTime || canCreate) && (
+          <div className={row + ' admin-actions'}>
+            {canTime && (
+              <button className={secondary} onClick={() => setEditor(editor === 'bulk' ? '' : 'bulk')}>
+                Bulk edit time
+              </button>
+            )}
+            {canCreate && (
+              <button className={primary} onClick={() => setEditor(editor === 'create' ? '' : 'create')}>
+                <Plus size={16} />
+                Create keys
+              </button>
+            )}
+          </div>
+        )}
       </div>
-      {editor === 'bulk' && (
+      {canTime && editor === 'bulk' && (
         <form className={panel + ' admin-actions flex flex-wrap items-end gap-3 p-4'} onSubmit={bulkExtend}>
           <Field
             label="Adjust all active timed keys by"
@@ -285,8 +303,15 @@ export default function AdminKeys({ keys, post }) {
           </button>
         </form>
       )}
-      {editor === 'create' && <GenerateKeys post={post} />}
-      <KeyList keys={matches} post={post} />
+      {canCreate && editor === 'create' && <GenerateKeys post={post} />}
+      <KeyList
+        keys={matches}
+        post={post}
+        canTime={canTime}
+        canResetHwid={canResetHwid}
+        canBan={canBan}
+        canDelete={canDelete}
+      />
     </>
   );
 }

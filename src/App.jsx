@@ -122,6 +122,7 @@ export default function App() {
     discordConnected,
     isOwner,
     isStaff,
+    isSupport,
     user,
     permissions = [],
     notifications = [],
@@ -136,7 +137,8 @@ export default function App() {
   const openDeal = (id) => navigate('/transactions' + (id ? '?id=' + encodeURIComponent(id) : ''));
   const setup = authenticated && !ready && path !== '/reset-password';
   const allowProducts = isOwner || permissions.some((p) => ['orders', 'products'].includes(p));
-  const allowManagement = isOwner || permissions.some((p) => ['members', 'keys'].includes(p));
+  const allowManagement =
+    isOwner || permissions.some((p) => p === 'members' || p === 'keys' || p.startsWith('keys_'));
   const canAccess = (route) => {
     if (route === '/admin/products') return ready && allowProducts;
     if (route === '/admin/configure') return ready && allowManagement;
@@ -374,6 +376,7 @@ export default function App() {
             loading={!orders}
             onRefresh={loadOrders}
             onGoRedeem={() => navigate('/keys')}
+            onOpenChat={openDeal}
           />
         );
       case '/keys':
@@ -396,14 +399,19 @@ export default function App() {
         return (
           <>
             <h1 className="page-title">{title}</h1>
-            <OwnerProductsPanel isOwner={isOwner} permissions={permissions} onProductsChanged={setProducts} />
+            <OwnerProductsPanel
+              isOwner={isOwner}
+              permissions={permissions}
+              onProductsChanged={setProducts}
+              onOpenChat={openDeal}
+            />
           </>
         );
       case '/admin/configure':
         return (
           <>
             <h1 className="page-title">{title}</h1>
-            <AdminPanel isOwner={isOwner} permissions={permissions} />
+            <AdminPanel isOwner={isOwner} isStaff={isStaff} permissions={permissions} />
           </>
         );
       default:
@@ -414,9 +422,15 @@ export default function App() {
             authenticated={ready}
             storeOpen={isOwner || config.storeOpen !== false}
             onRequireAuth={login}
-            onOrderPlaced={() => {
-              navigate('/orders');
-              setNotice('Order submitted for review.');
+            onOrderPlaced={(order) => {
+              if (order?.chatDealId) {
+                refresh();
+                openDeal(order.chatDealId);
+                setNotice('Order submitted! Your private order chat is ready.');
+              } else {
+                navigate('/orders');
+                setNotice('Order submitted for review.');
+              }
             }}
           />
         );
@@ -490,7 +504,9 @@ export default function App() {
                     <span className="avatar">{name[0].toUpperCase()}</span>
                   )}
                   <strong className="truncate">{name}</strong>
-                  {(isOwner || isStaff) && <span className="rank">{isOwner ? 'Owner' : 'Staff'}</span>}
+                  {(isOwner || isStaff || isSupport) && (
+                    <span className="rank">{isOwner ? 'Owner' : isStaff ? 'Staff' : 'Support'}</span>
+                  )}
                 </div>
               </>
             ) : (

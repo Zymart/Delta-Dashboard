@@ -16,6 +16,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { request } from '../lib/api';
+import { currencySymbol } from '../lib/imageUtils';
 import Dialog from './Dialog';
 import { Review } from './Vouches';
 import './transactions.css';
@@ -67,8 +68,18 @@ function Status({ status }) {
   );
 }
 
+function formatMoney(amount, currency) {
+  if (!currency || currency === 'PHP') return pesos.format(amount);
+  return (
+    currencySymbol(currency) +
+    Number(amount).toLocaleString(undefined, { maximumFractionDigits: 2 }) +
+    ' ' +
+    currency
+  );
+}
+
 function summary(deal) {
-  return deal.quantity + ' × ' + pesos.format(deal.price);
+  return deal.quantity + ' × ' + formatMoney(deal.price, deal.currency);
 }
 
 function TransactionList({ deals, onSelect, refresh }) {
@@ -169,8 +180,16 @@ function TransactionList({ deals, onSelect, refresh }) {
                     <article key={d.id}>
                       <button className="deal-open" onClick={() => onSelect(d.id)} disabled={!!pending}>
                         <span className="min-w-0">
-                          <strong>{d.name}</strong>
+                          <strong>
+                            {d.name}
+                            {d.kind === 'store_order' && (
+                              <span className="ml-2 rounded-md bg-cyan-400/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-cyan-300">
+                                Store Order
+                              </span>
+                            )}
+                          </strong>
                           <span className="muted block text-xs">
+                            {d.orderId ? d.orderId + ' · ' : ''}
                             {d.role === 'buyer'
                               ? 'Seller ' + d.seller
                               : d.role === 'seller'
@@ -180,7 +199,7 @@ function TransactionList({ deals, onSelect, refresh }) {
                           </span>
                         </span>
                         <span className="deal-amount">
-                          <span>{pesos.format(d.price * d.quantity)}</span>
+                          <span>{formatMoney(d.price * d.quantity, d.currency)}</span>
                           <time className="muted block text-xs" dateTime={d.updatedAt}>
                             {when.format(new Date(d.updatedAt))}
                           </time>
@@ -543,7 +562,7 @@ function Transaction({ id, onSelect, refresh }) {
             <h1 className="page-title">{deal.name}</h1>
             <div className="flex items-center gap-3">
               <span className="muted text-xs">{summary(deal)}</span>
-              <b className="price">{pesos.format(deal.price * deal.quantity)}</b>
+              <b className="price">{formatMoney(deal.price * deal.quantity, deal.currency)}</b>
             </div>
           </div>
           {error && !modal && (

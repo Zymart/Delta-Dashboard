@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Image, Plus, Trash2 } from 'lucide-react';
+import { Image, MessagesSquare, Plus, Trash2 } from 'lucide-react';
 import { currencySymbol } from '../lib/imageUtils.js';
 import { formatDurationLabel } from '../lib/timeUtils.js';
 import {
@@ -110,7 +110,7 @@ function Delivery({ order }) {
   );
 }
 
-export default function AdminOrderQueue({ orders, review, setError }) {
+export default function AdminOrderQueue({ orders, review, setError, onOpenChat }) {
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [receipt, setReceipt] = useState('');
@@ -118,7 +118,7 @@ export default function AdminOrderQueue({ orders, review, setError }) {
   const matches = orders.filter(
     (o) =>
       (filter === 'all' || o.status === filter) &&
-      [o.id, o.referenceNo, o.productName, o.discordUsername, o.discordGlobalName, o.discordId, o.buyerEmail]
+      [o.id, o.referenceNo, o.productName, o.optionLabel, o.discordUsername, o.discordGlobalName, o.discordId, o.buyerEmail]
         .join(' ')
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
@@ -184,7 +184,8 @@ export default function AdminOrderQueue({ orders, review, setError }) {
                 </span>
               </div>
               <h3 className={heading}>
-                {o.productName} × {o.quantity}
+                {o.productName}
+                {o.optionLabel ? ` — ${o.optionLabel}` : ''} × {o.quantity}
               </h3>
               {o.includeRelifeSub && <p className={muted}>ReLife · {formatDurationLabel(o.relifeDays)}</p>}
             </div>
@@ -210,12 +211,20 @@ export default function AdminOrderQueue({ orders, review, setError }) {
                 {o.paymentMethodLabel} · {o.referenceNo}
               </p>
             </div>
-            {o.hasReceipt && (
-              <button className={secondary} disabled={!!viewing} onClick={() => viewReceipt(o.id)}>
-                <Image size={15} />
-                {viewing === o.id ? 'Opening…' : 'View receipt'}
-              </button>
-            )}
+            <div className={row}>
+              {o.chatDealId && onOpenChat && (
+                <button className={secondary} onClick={() => onOpenChat(o.chatDealId)}>
+                  <MessagesSquare size={15} />
+                  Open chat
+                </button>
+              )}
+              {o.hasReceipt && (
+                <button className={secondary} disabled={!!viewing} onClick={() => viewReceipt(o.id)}>
+                  <Image size={15} />
+                  {viewing === o.id ? 'Opening…' : 'View receipt'}
+                </button>
+              )}
+            </div>
           </div>
           {o.status === 'pending' ? (
             o.canReview === false ? (

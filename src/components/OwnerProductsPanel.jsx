@@ -47,12 +47,25 @@ function ProductList({ products, edit, remove }) {
               </div>
               <div className="min-w-0 space-y-1">
                 <strong>{p.name}</strong>
-                {p.includeRelifeSub && <p className={muted}>ReLife · {formatDurationLabel(p.relifeDays)}</p>}
+                <div className="flex flex-wrap gap-2">
+                  {p.includeRelifeSub && <span className={muted}>ReLife · {formatDurationLabel(p.relifeDays)}</span>}
+                  {p.options?.length > 0 && (
+                    <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[11px] text-zinc-300">
+                      {p.options.length} {p.options.length === 1 ? 'choice' : 'choices'}
+                    </span>
+                  )}
+                  {p.createChatOnOrder && (
+                    <span className="rounded-md bg-cyan-400/15 px-1.5 py-0.5 text-[11px] text-cyan-300">
+                      Auto-chat
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
             <div className={toolbar + ' admin-product-price flex-1 basis-72'}>
               <div className="space-y-1">
                 <strong>
+                  {p.options?.length > 1 ? 'From ' : ''}
                   {currencySymbol(p.currency)}
                   {Number(p.price).toLocaleString()} {p.currency}
                 </strong>
@@ -81,7 +94,7 @@ function ProductList({ products, edit, remove }) {
   );
 }
 
-export default function OwnerProductsPanel({ onProductsChanged, isOwner, permissions = [] }) {
+export default function OwnerProductsPanel({ onProductsChanged, onOpenChat, isOwner, permissions = [] }) {
   const canProducts = isOwner || permissions.includes('products');
   const canOrders = isOwner || permissions.includes('orders');
   const [selected, setSelected] = useState('');
@@ -232,7 +245,7 @@ export default function OwnerProductsPanel({ onProductsChanged, isOwner, permiss
             />
           ))}
         {current === 'orders' && orders && (
-          <AdminOrderQueue orders={orders} review={submit} setError={setError} />
+          <AdminOrderQueue orders={orders} review={submit} setError={setError} onOpenChat={onOpenChat} />
         )}
       </fieldset>
     </div>

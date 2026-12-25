@@ -7,6 +7,7 @@ import {
   Copy,
   ExternalLink,
   KeyRound,
+  MessagesSquare,
   ReceiptText,
   RefreshCw,
   XCircle,
@@ -75,7 +76,7 @@ function DeliveryItem({ item }) {
   );
 }
 
-function Order({ order, onGoRedeem }) {
+function Order({ order, onGoRedeem, onOpenChat }) {
   const { Icon, label, color } = statuses[order.status] || statuses.pending;
   const approved = order.status === 'approved';
   const highlights = order.highlights || [];
@@ -99,7 +100,13 @@ function Order({ order, onGoRedeem }) {
         </div>
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="font-semibold">
-            {order.productName} <span className="text-sm font-normal text-zinc-400">× {order.quantity}</span>
+            {order.productName}
+            {order.optionLabel && (
+              <span className="ml-1.5 rounded-md bg-white/10 px-2 py-0.5 text-xs font-medium text-zinc-200">
+                {order.optionLabel}
+              </span>
+            )}{' '}
+            <span className="text-sm font-normal text-zinc-400">× {order.quantity}</span>
           </div>
           <div className="text-xs text-zinc-400">
             <time dateTime={order.createdAt}>
@@ -147,6 +154,17 @@ function Order({ order, onGoRedeem }) {
               </div>
             )}
           </dl>
+          {order.chatDealId && onOpenChat && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenChat(order.chatDealId)}
+                className={'cta-primary ' + control}
+              >
+                <MessagesSquare size={16} /> Open order chat
+              </button>
+            </div>
+          )}
           {(showDelivery || canRedeem) && (
             <section className="space-y-3 border-t border-white/10 pt-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -173,7 +191,7 @@ function Order({ order, onGoRedeem }) {
   );
 }
 
-export default function OrdersPanel({ orders = [], loading, onRefresh, onGoRedeem }) {
+export default function OrdersPanel({ orders = [], loading, onRefresh, onGoRedeem, onOpenChat }) {
   return (
     <section className="anim-enter space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -193,7 +211,7 @@ export default function OrdersPanel({ orders = [], loading, onRefresh, onGoRedee
       ) : (
         <div className="space-y-3">
           {orders.map((order) => (
-            <Order key={order.id} order={order} onGoRedeem={onGoRedeem} />
+            <Order key={order.id} order={order} onGoRedeem={onGoRedeem} onOpenChat={onOpenChat} />
           ))}
         </div>
       )}

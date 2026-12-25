@@ -1,7 +1,7 @@
 import { randomCode, sha256Hex } from './lib/crypto.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
 import { storeIdFor } from './lib/identity.mjs';
-import { getAccess, isVerifiedSeller } from './lib/roles.mjs';
+import { getAccess, getStoreRole, isTrustedStoreRole, isVerifiedSeller } from './lib/roles.mjs';
 import { getLicenseStore } from './lib/store.mjs';
 
 const POST = 'marketplace/catalog/posts/';
@@ -23,6 +23,12 @@ function requireId(value) {
 }
 
 function roleOf(deal, actor) {
+  if (deal.kind === 'store_order') {
+    if (deal.buyer.id === actor.id) return 'buyer';
+    if (actor.owner) return 'owner';
+    if (actor.canManageOrders) return 'staff';
+    return null;
+  }
   if (deal.buyer.id === actor.id) return 'buyer';
   if (deal.seller.id === actor.id) return 'seller';
   if (deal.midman?.id === actor.id && actor.canClaim) return 'midman';
@@ -33,6 +39,11 @@ function roleOf(deal, actor) {
 
 // Never trust roles, participants, payment details, prices or review recipients from a client.
 function allowed(deal, role) {
+  if (deal.kind === 'store_order') {
+    const moderator = role === 'owner' || role === 'staff';
+    if (deal.status === 'active') return moderator ? ['message', 'close'] : ['message'];
+    return [];
+  }
   const moderator = role === 'midman' || role === 'owner' || (!deal.mediated && role === 'seller');
   switch (deal.status) {
     case 'waiting':
@@ -67,6 +78,10 @@ function present(deal, actor, detail = false) {
     midman: deal.midman?.name || '',
     role,
     actions: allowed(deal, role),
+    ...(deal.kind ? { kind: deal.kind } : {}),
+    ...(deal.orderId ? { orderId: deal.orderId } : {}),
+    ...(deal.currency ? { currency: deal.currency } : {}),
+    ...(deal.optionLabel ? { optionLabel: deal.optionLabel } : {}),
   };
   if (detail) {
     result.messages = deal.messages.map(({ author, ...m }) => ({ ...m, mine: author === actor.id }));
@@ -81,15 +96,27 @@ async function buy(store, actor, body) {
   const post = await store.getJson(POST + postId);
   if (!post) throw new DealError('This listing is no longer available.', 404);
   if (post.storeId === actor.id) throw new DealError('You cannot buy your own listing.', 403);
-  const { quantity, methodIndex, midman } = body;
+  const { quantity, methodIndex, midman, optionIndex } = body;
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > post.stock)
     throw new DealError('Check available stock.', 409);
   if (body.updatedAt !== post.updatedAt)
     throw new DealError('This listing changed. Refresh before buying.', 409);
   if (!Number.isInteger(methodIndex) || !post.paymentMethods?.[methodIndex])
     throw new DealError('Choose an available payment method.');
+  let selectedOption = null;
+  if (Array.isArray(post.options) && post.options.length > 0) {
+    if (!Number.isInteger(optionIndex) || !post.options[optionIndex]) {
+      throw new DealError('Choose an available product option.');
+    }
+    selectedOption = post.options[optionIndex];
+  }
   if (typeof midman !== 'boolean') throw new DealError('Choose how to complete this deal.');
-  if (!midman && !(await isVerifiedSeller(store, post.storeId)))
+  const [verified, sellerRole] = await Promise.all([
+    isVerifiedSeller(store, post.storeId),
+    getStoreRole(store, post.storeId),
+  ]);
+  const trustedRole = isTrustedStoreRole(sellerRole);
+  if (!midman && !verified && !trustedRole)
     throw new DealError('This seller is not verified. Call a midman.', 403);
   const [shop, history] = await Promise.all([store.getJson(SHOP + post.storeId), store.listJson(DEAL)]);
   if (!shop) throw new DealError('Store unavailable.', 404);
@@ -99,18 +126,20 @@ async function buy(store, actor, body) {
   // Concurrent double clicks resolve to exactly one new transaction per buyer/listing.
   const id = sha256Hex([actor.id, postId, previous.length].join('/')).slice(0, 32);
   const createdAt = now();
+  const effectiveMidman = trustedRole ? false : midman;
   const deal = {
     id,
     postId,
-    name: post.name,
+    name: selectedOption ? `${post.name} (${selectedOption.label})` : post.name,
+    ...(selectedOption ? { optionLabel: selectedOption.label } : {}),
     quantity,
-    price: post.price,
+    price: selectedOption ? selectedOption.price : post.price,
     payment: post.paymentMethods[methodIndex],
     buyer: { id: actor.id, name: actor.name },
     seller: { id: shop.id, name: shop.owner, username: shop.username || '' },
-    mediated: midman,
+    mediated: effectiveMidman,
     midman: null,
-    status: midman ? 'waiting' : 'active',
+    status: effectiveMidman ? 'waiting' : 'active',
     createdAt,
     updatedAt: createdAt,
     messages: [],
@@ -248,6 +277,7 @@ export async function handleDeals(req, store) {
       id: storeIdFor(session),
       owner: access.isOwner,
       canClaim: access.permissions.includes('midman'),
+      canManageOrders: access.permissions.includes('orders'),
       name: displayName || username || 'Member',
       username: username || '',
     };

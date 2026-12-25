@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Check,
   Copy,
+  MessagesSquare,
   Minus,
   Package,
   Plus,
@@ -16,24 +17,31 @@ import { compressImageFile, currencySymbol } from '../lib/imageUtils';
 import { formatDurationLabel } from '../lib/timeUtils';
 import { request } from '../lib/api';
 
-function Price({ p, qty = 1 }) {
+function Price({ p, qty = 1, unitPrice, unitPriceUsd, prefix = '' }) {
+  const amount = unitPrice ?? p.price;
+  const usd = unitPriceUsd ?? p.priceUsd;
   return (
     <div>
       <span className="price">
+        {prefix}
         {currencySymbol(p.currency)}
-        {(p.price * qty).toLocaleString(undefined, { maximumFractionDigits: 2 })}
+        {(amount * qty).toLocaleString(undefined, { maximumFractionDigits: 2 })}
       </span>
       <span className="ml-1.5 text-xs text-zinc-400">
         {p.currency}
-        {p.currency !== 'USD' && p.priceUsd > 0 && ' · ≈ $' + (p.priceUsd * qty).toFixed(2)}
+        {p.currency !== 'USD' && usd > 0 && ' · ≈ $' + (usd * qty).toFixed(2)}
       </span>
     </div>
   );
 }
 
-function Checkout({ p, close, done }) {
+function Checkout({ p, initialOptionId, close, done }) {
   const options = p.paymentOptions || [];
+  const choices = Array.isArray(p.options) ? p.options : [];
   const limit = Math.min(50, p.stock);
+  const [choice, setChoice] = useState(
+    () => choices.find((c) => c.id === initialOptionId) || choices[0] || null,
+  );
   const [qty, quantity] = useState(1);
   const [method, select] = useState(options[0]);
   const [pay, proceed] = useState(false);
@@ -42,6 +50,8 @@ function Checkout({ p, close, done }) {
   const [busy, wait] = useState(false);
   const [error, warn] = useState('');
   const [copied, copy] = useState(false);
+  const activePrice = choice ? choice.price : p.price;
+  const activeUsd = choice ? (choice.priceUsd ?? 0) : p.priceUsd;
   async function pick(e) {
     const file = e.target.files[0];
     if (!file) return;
@@ -62,29 +72,56 @@ function Checkout({ p, close, done }) {
     wait(true);
     warn('');
     try {
-      await request('orders', {
+      const result = await request('orders', {
         action: 'createOrder',
         productId: p.id,
+        ...(choice ? { optionId: choice.id } : {}),
         paymentMethodId: method.id,
         quantity: qty,
         referenceNo: referenceNo.trim(),
         receiptImage,
       });
-      done();
+      done(result.order);
     } catch (err) {
       warn(err.message);
       wait(false);
     }
   }
   return (
-    <Dialog title={p.name} close={close} busy={busy}>
+    <Dialog title={choice ? `${p.name} · ${choice.label}` : p.name} close={close} busy={busy}>
       <div className="editor">
         <div className="bar">
-          <Price p={p} qty={qty} />
+          <Price p={p} qty={qty} unitPrice={activePrice} unitPriceUsd={activeUsd} />
           <span className="muted">{pay ? method.label + ' × ' + qty : p.stock + ' in stock'}</span>
         </div>
         {!pay ? (
           <>
+            {choices.length > 0 && (
+              <fieldset className="space-y-2">
+                <legend className="mb-2">Choose option</legend>
+                {choices.map((opt) => (
+                  <label
+                    key={opt.id}
+                    className="!flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/15 p-3.5 has-checked:border-[#ff686e] has-checked:bg-[#ff686e]/5"
+                  >
+                    <span className="flex min-w-0 items-center gap-3">
+                      <input
+                        type="radio"
+                        className="accent-[#ff686e]"
+                        name="choice"
+                        checked={choice?.id === opt.id}
+                        onChange={() => setChoice(opt)}
+                      />
+                      <span className="truncate font-medium">{opt.label}</span>
+                    </span>
+                    <span className="shrink-0 font-semibold tabular-nums text-white">
+                      {currencySymbol(p.currency)}
+                      {Number(opt.price).toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
             <div className="bar">
               <label htmlFor="qty">Quantity</label>
               <div className="flex items-center gap-1">
@@ -140,7 +177,11 @@ function Checkout({ p, close, done }) {
                 </label>
               ))}
             </fieldset>
-            <button disabled={!method} className="btn primary w-full" onClick={() => proceed(true)}>
+            <button
+              disabled={!method || (choices.length > 0 && !choice)}
+              className="btn primary w-full"
+              onClick={() => proceed(true)}
+            >
               Continue to payment
               <ArrowRight size={16} />
             </button>
@@ -238,6 +279,7 @@ export default function ProductsView({
   onOrderPlaced,
 }) {
   const [selected, select] = useState(null);
+  const [pickedOption, setPickedOption] = useState('');
   return (
     <>
       <h1 className="page-title">Products</h1>
@@ -275,21 +317,52 @@ export default function ProductsView({
                 </div>
               )}
               <div className="product-details flex flex-1 flex-col gap-4 p-5">
-                <div className="flex-1 space-y-1">
-                  {p.bannerImage && p.includeRelifeSub && (
-                    <span className="text-xs font-medium text-zinc-400">
-                      {formatDurationLabel(p.relifeDays)}
-                    </span>
-                  )}
+                <div className="flex-1 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {p.bannerImage && p.includeRelifeSub && (
+                      <span className="text-xs font-medium text-zinc-400">
+                        {formatDurationLabel(p.relifeDays)}
+                      </span>
+                    )}
+                    {p.createChatOnOrder && (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-cyan-400/15 px-2 py-0.5 text-[11px] font-medium text-cyan-300">
+                        <MessagesSquare size={11} />
+                        Includes order chat
+                      </span>
+                    )}
+                  </div>
                   <h2 className="text-lg font-semibold tracking-tight">{p.name}</h2>
                   {p.description && (
                     <p className="whitespace-pre-line text-sm leading-relaxed text-zinc-400">
                       {p.description}
                     </p>
                   )}
+                  {p.options?.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {p.options.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={!storeOpen || !p.stock}
+                          onClick={() => {
+                            if (!authenticated) return onRequireAuth();
+                            setPickedOption(opt.id);
+                            select(p);
+                          }}
+                          className="cursor-pointer rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1 text-xs text-zinc-200 transition hover:border-[#ff686e]/60 hover:bg-[#ff686e]/10 disabled:cursor-default disabled:opacity-60"
+                        >
+                          {opt.label} ·{' '}
+                          <b className="text-white">
+                            {currencySymbol(p.currency)}
+                            {Number(opt.price).toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                          </b>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <div className="bar">
-                  <Price p={p} />
+                  <Price p={p} prefix={p.options?.length > 1 ? 'From ' : ''} />
                   <span className={'stock' + (!p.stock ? ' sold' : '')}>
                     {p.stock > 0 ? p.stock + ' in stock' : 'Sold out'}
                   </span>
@@ -297,7 +370,11 @@ export default function ProductsView({
                 <button
                   className="btn primary w-full"
                   disabled={!storeOpen || !p.stock}
-                  onClick={() => (authenticated ? select(p) : onRequireAuth())}
+                  onClick={() => {
+                    if (!authenticated) return onRequireAuth();
+                    setPickedOption('');
+                    select(p);
+                  }}
                 >
                   <ShoppingBag size={16} />
                   {!storeOpen
@@ -313,7 +390,21 @@ export default function ProductsView({
           ))}
         </div>
       )}
-      {selected && <Checkout p={selected} close={() => select(null)} done={onOrderPlaced} />}
+      {selected && (
+        <Checkout
+          p={selected}
+          initialOptionId={pickedOption}
+          close={() => {
+            select(null);
+            setPickedOption('');
+          }}
+          done={(order) => {
+            select(null);
+            setPickedOption('');
+            onOrderPlaced(order);
+          }}
+        />
+      )}
     </>
   );
 }

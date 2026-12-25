@@ -5,7 +5,7 @@ import { Members, StaffPermissions } from './AdminMembers.jsx';
 import AdminKeys from './AdminKeys.jsx';
 import { AppUpdates, SiteSettings } from './AdminSettings.jsx';
 
-export default function AdminPanel({ isOwner, permissions = [] }) {
+export default function AdminPanel({ isOwner, isStaff = false, permissions = [] }) {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -13,7 +13,8 @@ export default function AdminPanel({ isOwner, permissions = [] }) {
   const [selected, setSelected] = useState('');
   const [filter, setFilter] = useState('all');
   const canMembers = isOwner || permissions.includes('members');
-  const canKeys = isOwner || permissions.includes('keys');
+  const canKeys =
+    isOwner || permissions.includes('keys') || permissions.some((p) => p.startsWith('keys_'));
 
   function clearNotice() {
     setNotice('');
@@ -54,6 +55,8 @@ export default function AdminPanel({ isOwner, permissions = [] }) {
         }));
       } else if (body.action === 'setStaffPermissions') {
         setData((prev) => ({ ...prev, staffPermissions: result.staffPermissions }));
+      } else if (body.action === 'setSupportPermissions') {
+        setData((prev) => ({ ...prev, supportPermissions: result.supportPermissions }));
       } else {
         await load();
       }
@@ -67,7 +70,7 @@ export default function AdminPanel({ isOwner, permissions = [] }) {
 
   const tabs = [
     canMembers && ['members', 'Members', Users],
-    isOwner && ['staff', 'Staff permissions', Shield],
+    isOwner && ['staff', 'Permissions', Shield],
     canKeys && ['keys', 'License keys', KeyRound],
     isOwner && ['settings', 'Settings', Sliders],
     isOwner && ['updates', 'App updates', Rocket],
@@ -103,7 +106,9 @@ export default function AdminPanel({ isOwner, permissions = [] }) {
             <Members
               users={data.users}
               isOwner={isOwner}
+              isStaff={isStaff}
               permissions={data.staffPermissions || []}
+              supportPermissions={data.supportPermissions || []}
               post={post}
               busy={busy}
               error={error}
@@ -114,17 +119,23 @@ export default function AdminPanel({ isOwner, permissions = [] }) {
           )}
           {current === 'staff' && (
             <StaffPermissions
-              key={data.staffPermissions?.join()}
               permissions={data.staffPermissions || []}
+              supportPermissions={data.supportPermissions || []}
               users={data.users}
               post={post}
               showStaff={() => {
                 setFilter('staff');
                 select('members');
               }}
+              showSupport={() => {
+                setFilter('support');
+                select('members');
+              }}
             />
           )}
-          {current === 'keys' && <AdminKeys keys={data.keys} post={post} />}
+          {current === 'keys' && (
+            <AdminKeys keys={data.keys} post={post} isOwner={isOwner} permissions={permissions} />
+          )}
           {current === 'settings' && (
             <SiteSettings key={JSON.stringify(data.config)} data={data} post={post} />
           )}

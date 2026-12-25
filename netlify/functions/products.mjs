@@ -32,11 +32,14 @@ export async function handleProducts(req, store) {
     const enriched = items.map((p) => {
       const code = String(p.currency || 'USD').toUpperCase();
       const rate = Number(rates[code] || 1);
-      const priceUsd =
+      const toUsd = (amt) =>
         code === 'USD'
-          ? Math.round(Number(p.price || 0) * 100) / 100
-          : Math.round((Number(p.price || 0) / (rate || 1)) * 100) / 100;
-      return { ...p, priceUsd };
+          ? Math.round(Number(amt || 0) * 100) / 100
+          : Math.round((Number(amt || 0) / (rate || 1)) * 100) / 100;
+      const options = Array.isArray(p.options)
+        ? p.options.map((opt) => ({ ...opt, priceUsd: toUsd(opt.price) }))
+        : [];
+      return { ...p, priceUsd: toUsd(p.price), options, createChatOnOrder: Boolean(p.createChatOnOrder) };
     });
     return json({ products: enriched, stockFeed, currencies: SUPPORTED_CURRENCIES, rates });
   }
@@ -65,19 +68,48 @@ export async function handleProducts(req, store) {
       const input = body.product || body;
       const name = String(input.name || '').trim().slice(0, 100);
       const description = String(input.description || '').trim().slice(0, 400);
-      const price = Number(input.price);
       const currency = String(input.currency || 'PHP').trim().toUpperCase();
       const stock = Math.max(0, Math.min(999999, Math.floor(Number(input.stock || 0))));
       const includeRelifeSub = Boolean(input.includeRelifeSub);
+      const createChatOnOrder = Boolean(input.createChatOnOrder);
       const relifeTier = 'standard';
       const relifeMaxClones = 9;
       const relifeDays = Math.max(0, Math.min(3650, Math.floor(Number(input.relifeDays || 0))));
 
       if (!name) return json({ error: 'Product name is required.' }, 400);
-      if (!Number.isFinite(price) || price <= 0) return json({ error: 'Price must be greater than 0.' }, 400);
       if (!SUPPORTED_CURRENCIES.some((c) => c.code === currency)) {
         return json({ error: 'Unsupported currency.' }, 400);
       }
+
+      const rawOptions = Array.isArray(input.options) ? input.options : [];
+      const options = [];
+      const seenLabels = new Set();
+      for (const opt of rawOptions.slice(0, 20)) {
+        const label = String(opt?.label || '').trim().slice(0, 80);
+        const rawOptPrice = opt?.price;
+        if (!label && (rawOptPrice === '' || rawOptPrice == null)) continue;
+        if (!label) return json({ error: 'Each choice must have a name (e.g. 7 days pilot).' }, 400);
+        const key = label.toLowerCase().replace(/\s+/g, ' ');
+        if (seenLabels.has(key)) return json({ error: `Duplicate choice name: "${label}".` }, 400);
+        seenLabels.add(key);
+        const optPrice = Number(rawOptPrice);
+        if (!Number.isFinite(optPrice) || optPrice <= 0 || optPrice > 99999999.99) {
+          return json({ error: `Choice "${label}" price must be greater than 0.` }, 400);
+        }
+        const entry = {
+          id: String(opt?.id || `opt_${crypto.randomBytes(4).toString('hex')}`),
+          label,
+          price: Math.round(optPrice * 100) / 100,
+        };
+        if (includeRelifeSub && opt?.relifeDays !== '' && opt?.relifeDays != null) {
+          const d = Math.floor(Number(opt.relifeDays));
+          if (Number.isFinite(d) && d >= 0 && d <= 3650) entry.relifeDays = d;
+        }
+        options.push(entry);
+      }
+
+      const price = options.length > 0 ? Math.min(...options.map((o) => o.price)) : Number(input.price);
+      if (!Number.isFinite(price) || price <= 0) return json({ error: 'Price must be greater than 0.' }, 400);
 
       let bannerImage = '';
       if (input.bannerImage) {
@@ -126,6 +158,8 @@ export async function handleProducts(req, store) {
         currency,
         priceUsd,
         stock,
+        options,
+        createChatOnOrder,
         includeRelifeSub,
         relifeTier,
         relifeMaxClones,

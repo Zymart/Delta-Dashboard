@@ -20,6 +20,10 @@ function newMethod(label = '') {
   return { id: 'pm_' + crypto.randomUUID(), label, mode: 'both', accountDetails: '', qrImage: '' };
 }
 
+function newOption() {
+  return { id: 'opt_' + crypto.randomUUID(), label: '', price: '', relifeDays: '' };
+}
+
 export default function AdminProductEditor({ product, save, cancel, currencies, rates, busy, error }) {
   const [form, setForm] = useState(() => ({
     id: product.id || '',
@@ -29,6 +33,8 @@ export default function AdminProductEditor({ product, save, cancel, currencies, 
     stock: product.stock ?? 10,
     currency: product.currency || 'PHP',
     bannerImage: product.bannerImage || '',
+    options: Array.isArray(product.options) ? product.options : [],
+    createChatOnOrder: !!product.createChatOnOrder,
     includeRelifeSub: !!product.includeRelifeSub,
     relifeDays: product.relifeDays ?? 30,
     paymentOptions: product.paymentOptions?.length ? product.paymentOptions : [newMethod('GCash')],
@@ -37,9 +43,20 @@ export default function AdminProductEditor({ product, save, cancel, currencies, 
   const [imageError, setImageError] = useState('');
   const update = (patch) => setForm((prev) => ({ ...prev, ...patch }));
   const methods = form.paymentOptions;
+  const choices = form.options;
+  const hasChoices = choices.some((o) => String(o.label || '').trim() || String(o.price || '').trim());
+  const minChoicePrice = choices
+    .map((o) => Number(o.price))
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .reduce((min, n) => (min == null || n < min ? n : min), null);
+  const effectivePrice = hasChoices && minChoicePrice != null ? minChoicePrice : form.price;
   const updateMethod = (id, patch) =>
     update({
       paymentOptions: methods.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+    });
+  const updateOption = (id, patch) =>
+    update({
+      options: choices.map((o) => (o.id === id ? { ...o, ...patch } : o)),
     });
 
   async function pick(event, methodId) {
@@ -102,12 +119,13 @@ export default function AdminProductEditor({ product, save, cancel, currencies, 
           />
           <div className="admin-price grid grid-cols-3 gap-2">
             <Field
-              label="Price"
+              label={hasChoices ? 'Base price (auto)' : 'Price'}
               type="number"
               min="0.01"
               step="0.01"
-              required
-              value={form.price}
+              required={!hasChoices}
+              disabled={hasChoices}
+              value={effectivePrice ?? ''}
               onChange={(e) => update({ price: e.target.value })}
             />
             <Field label="Currency">
@@ -131,9 +149,78 @@ export default function AdminProductEditor({ product, save, cancel, currencies, 
               onChange={(e) => update({ stock: e.target.value })}
             />
           </div>
-          {form.price > 0 && form.currency !== 'USD' && rates?.[form.currency] && (
-            <p className={muted}>≈ ${(form.price / rates[form.currency]).toFixed(2)} USD</p>
+          {effectivePrice > 0 && form.currency !== 'USD' && rates?.[form.currency] && (
+            <p className={muted}>
+              {hasChoices ? 'Starting at ' : ''}≈ ${(effectivePrice / rates[form.currency]).toFixed(2)} USD
+            </p>
           )}
+          <div className="space-y-3 border-t border-white/10 pt-3">
+            <div className={toolbar}>
+              <div>
+                <h4 className="text-sm font-semibold text-white">Choices / Packages</h4>
+                <p className={muted}>
+                  Optional. Example: 7 days pilot — 100, 14 days pilot — 180.
+                </p>
+              </div>
+              {choices.length < 20 && (
+                <button
+                  type="button"
+                  className={secondary}
+                  onClick={() => update({ options: [...choices, newOption()] })}
+                >
+                  <Plus size={15} />
+                  Add choice
+                </button>
+              )}
+            </div>
+            {choices.map((opt, index) => (
+              <div key={opt.id} className="flex flex-wrap items-end gap-2 rounded-lg border border-white/10 bg-black/15 p-3">
+                <div className="min-w-0 flex-1 basis-40">
+                  <Field
+                    label={'Choice ' + (index + 1)}
+                    required
+                    maxLength="80"
+                    placeholder="e.g. 7 days pilot"
+                    value={opt.label}
+                    onChange={(e) => updateOption(opt.id, { label: e.target.value })}
+                  />
+                </div>
+                <div className="w-28">
+                  <Field
+                    label={'Price (' + form.currency + ')'}
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    required
+                    placeholder="100"
+                    value={opt.price}
+                    onChange={(e) => updateOption(opt.id, { price: e.target.value })}
+                  />
+                </div>
+                {form.includeRelifeSub && (
+                  <div className="w-24">
+                    <Field
+                      label="Days"
+                      type="number"
+                      min="0"
+                      max="3650"
+                      placeholder={String(form.relifeDays)}
+                      value={opt.relifeDays ?? ''}
+                      onChange={(e) => updateOption(opt.id, { relifeDays: e.target.value })}
+                    />
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className={danger}
+                  aria-label={'Remove choice ' + (index + 1)}
+                  onClick={() => update({ options: choices.filter((item) => item.id !== opt.id) })}
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            ))}
+          </div>
           <Field label="Description">
             <textarea
               className={field}
@@ -143,6 +230,12 @@ export default function AdminProductEditor({ product, save, cancel, currencies, 
               onChange={(e) => update({ description: e.target.value })}
             />
           </Field>
+          <Toggle
+            label="Make chat after user places order"
+            detail="Automatically opens a private order chat in Transactions so you can message the buyer."
+            checked={form.createChatOnOrder}
+            onChange={(e) => update({ createChatOnOrder: e.target.checked })}
+          />
           <Toggle
             label="Include ReLife subscription"
             checked={form.includeRelifeSub}

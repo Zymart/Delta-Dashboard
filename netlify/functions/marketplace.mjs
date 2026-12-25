@@ -1,7 +1,7 @@
 import { randomCode, validateImageDataUrl } from './lib/crypto.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
 import { storeIdFor } from './lib/identity.mjs';
-import { getVerifiedSellers, isVerifiedSeller } from './lib/roles.mjs';
+import { getStoreRole, getStoreRoleMap, getVerifiedSellers, isVerifiedSeller } from './lib/roles.mjs';
 import { getLicenseStore } from './lib/store.mjs';
 
 // Separate metadata records prevent simultaneous posts from overwriting a shared feed.
@@ -59,6 +59,27 @@ function paymentMethods(input) {
   });
 }
 
+function postOptions(input) {
+  if (input == null) return [];
+  if (!Array.isArray(input) || input.length > 20) {
+    throw new InputError('Add up to 20 product choices.');
+  }
+  const labels = new Set();
+  const out = [];
+  for (const item of input) {
+    const rawLabel = typeof item?.label === 'string' ? item.label.trim() : '';
+    const rawPrice = item?.price;
+    if (!rawLabel && (rawPrice === '' || rawPrice == null)) continue;
+    const label = text(rawLabel, 'Choice name', 80);
+    const key = label.toLowerCase().replace(/\s+/g, ' ');
+    if (labels.has(key)) throw new InputError('Use a different name for each choice.');
+    labels.add(key);
+    const price = amount(rawPrice, /^\d+(\.\d{1,2})?$/, 99999999.99, 'Enter a choice price from ₱0 to ₱99,999,999.99.');
+    out.push({ label, price });
+  }
+  return out;
+}
+
 // A catalog response never contains transaction IDs. Only the authenticated
 // seller's private editor receives transfer instructions for that seller's posts.
 function clientPost(post, privateStoreId) {
@@ -74,6 +95,7 @@ function clientPost(post, privateStoreId) {
     images,
     createdAt,
     updatedAt,
+    ...(Array.isArray(post.options) && post.options.length ? { options: post.options } : {}),
     paymentMethods: (post.paymentMethods || []).map(({ label, details }) =>
       privateStoreId && privateStoreId === storeId ? { label, details } : { label },
     ),
@@ -83,7 +105,11 @@ function clientPost(post, privateStoreId) {
 async function browse(store, session, mine) {
   if (mine) requireSellerSession(session);
   const ownId = session ? storeIdFor(session) : null;
-  const [catalog, verified] = await Promise.all([store.listJson(CATALOG), getVerifiedSellers(store)]);
+  const [catalog, verified, roleMap] = await Promise.all([
+    store.listJson(CATALOG),
+    getVerifiedSellers(store),
+    getStoreRoleMap(store),
+  ]);
   const stores = catalog
     .filter((entry) => !entry.storeId && (!mine || entry.id === ownId))
     .map(({ id, name, description, owner, username }) => ({
@@ -93,6 +119,7 @@ async function browse(store, session, mine) {
       owner,
       username,
       verified: verified.has(id),
+      role: roleMap.get(id) || 'member',
     }));
   const posts = catalog
     .filter((entry) => entry.storeId && (!mine || entry.storeId === ownId))
@@ -113,9 +140,9 @@ async function saveStore(store, session, id, body) {
     owner: displayName || username || 'Seller',
     username: username || '',
   };
-  const verified = await isVerifiedSeller(store, id);
+  const [verified, role] = await Promise.all([isVerifiedSeller(store, id), getStoreRole(store, id)]);
   await store.setJson(STORE + id, shop);
-  return json({ ok: true, store: { ...shop, verified } });
+  return json({ ok: true, store: { ...shop, verified, role } });
 }
 
 async function readImage(store, id) {
@@ -180,14 +207,19 @@ async function changePost(store, storeId, body, mine) {
   if (!Array.isArray(images) || images.length > 3) throw new InputError('Choose up to 3 product images.');
   if (!body.banner) throw new InputError('Choose a product banner.');
   const uploads = [];
+  const options = postOptions(body.options);
+  const basePrice = options.length
+    ? Math.min(...options.map((o) => o.price))
+    : amount(body.price, /^\d+(\.\d{1,2})?$/, 99999999.99, 'Enter a price from ₱0 to ₱99,999,999.99.');
   const now = new Date(Math.max(Date.now(), (Date.parse(existing?.updatedAt) || 0) + 1)).toISOString();
   const post = {
     id: existing?.id || newId(),
     storeId,
     name: text(body.name, 'Product name', 100),
-    price: amount(body.price, /^\d+(\.\d{1,2})?$/, 99999999.99, 'Enter a price from ₱0 to ₱99,999,999.99.'),
+    price: basePrice,
     stock: amount(body.stock, /^\d+$/, 999999, 'Enter a whole stock count from 0 to 999,999.'),
     description: text(body.description, 'Description', 3000),
+    ...(options.length ? { options } : {}),
     paymentMethods: paymentMethods(body.paymentMethods),
     sales: existing?.sales || [],
     banner: prepareImage(body.banner, previous, uploads),
