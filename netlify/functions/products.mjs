@@ -9,14 +9,16 @@ import {
 import { convertToUsd, getUsdRates, SUPPORTED_CURRENCIES } from './lib/fx.mjs';
 import { safeEqualHex, sha256Hex, validateImageDataUrl } from './lib/crypto.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
-import { getAccess } from './lib/roles.mjs';
+import { getAccess, hasProductPermission } from './lib/roles.mjs';
 
-async function canManageProducts(req, store) {
-  const session = await resolveVerifiedSession(req, store);
-  if ((await getAccess(store, session)).permissions.includes('products')) return true;
+async function resolveProductAccess(req, store) {
   const secret = (process.env.ADMIN_API_SECRET || '').trim();
   const hdr = (req.headers.get('x-admin-secret') || '').trim();
-  return Boolean(secret && hdr && safeEqualHex(sha256Hex(secret), sha256Hex(hdr)));
+  if (secret && hdr && safeEqualHex(sha256Hex(secret), sha256Hex(hdr))) {
+    return { isOwner: true, permissions: ['products'] };
+  }
+  const session = await resolveVerifiedSession(req, store);
+  return getAccess(store, session);
 }
 
 export default (req) => handleProducts(req, getLicenseStore());
@@ -45,8 +47,9 @@ export async function handleProducts(req, store) {
   }
 
   if (req.method === 'POST') {
-    if (!(await canManageProducts(req, store))) {
-      return json({ error: 'FORBIDDEN', message: 'Product management permission required.' }, 403);
+    const access = await resolveProductAccess(req, store);
+    if (!access.isOwner && !hasProductPermission(access.permissions, 'view')) {
+      return json({ error: 'FORBIDDEN', message: 'Official store product permission required.' }, 403);
     }
 
     const body = await req.json().catch(() => null);
@@ -58,6 +61,9 @@ export async function handleProducts(req, store) {
     const items = await getProducts(store);
 
     if (action === 'deleteProduct') {
+      if (!access.isOwner && !hasProductPermission(access.permissions, 'delete')) {
+        return json({ error: 'FORBIDDEN', message: 'Delete official product permission required.' }, 403);
+      }
       const id = String(body.id || '').trim();
       const next = items.filter((p) => p.id !== id);
       await saveProducts(store, next);
@@ -66,6 +72,20 @@ export async function handleProducts(req, store) {
 
     if (action === 'saveProduct') {
       const input = body.product || body;
+      const existingIdPre = String(input.id || '').trim();
+      const isEditing = Boolean(existingIdPre && items.some((p) => p.id === existingIdPre));
+      const neededPerm = isEditing ? 'edit' : 'add';
+      if (!access.isOwner && !hasProductPermission(access.permissions, neededPerm)) {
+        return json(
+          {
+            error: 'FORBIDDEN',
+            message: isEditing
+              ? 'Edit official product permission required.'
+              : 'Add official product permission required.',
+          },
+          403,
+        );
+      }
       const name = String(input.name || '').trim().slice(0, 100);
       const description = String(input.description || '').trim().slice(0, 400);
       const currency = String(input.currency || 'PHP').trim().toUpperCase();

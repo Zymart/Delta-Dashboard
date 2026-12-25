@@ -33,20 +33,37 @@ import {
   toolbar,
 } from './AdminControls.jsx';
 
+const PRODUCT_SUB_PERMS = ['products_add', 'products_edit', 'products_delete'];
+const ORDER_SUB_PERMS = ['orders_view', 'orders_approve', 'orders_reject'];
+const MEMBER_SUB_PERMS = ['members_view', 'members_ban', 'members_unlock'];
 const KEY_SUB_PERMS = ['keys_reset_hwid', 'keys_ban', 'keys_create', 'keys_time', 'keys_delete'];
 
 const PERMISSION_SECTIONS = [
   {
-    title: 'Store & Marketplace',
+    title: 'Official ReLife Store — Products',
+    subtitle: 'Official ReLife Store only (does not affect user marketplace stores).',
     items: [
-      ['products', 'Products', 'Edit official products, choices, stock, prices and payment methods.', Package],
-      ['orders', 'Orders', 'View receipts, approve or reject orders and reply in order chats.', ReceiptText],
-      ['midman', 'Midman', 'Receive marketplace requests and mediate transactions.', Handshake],
+      ['products_add', 'Add products', 'Create new official ReLife products and packages.', Package],
+      ['products_edit', 'Edit products', 'Edit official product prices, choices, stock, and payment methods.', Package],
+      ['products_delete', 'Delete products', 'Permanently delete official ReLife products.', Package],
     ],
   },
   {
-    title: 'Moderation',
-    items: [['members', 'Members', 'View, ban, unban and unlock member accounts.', Users]],
+    title: 'Official ReLife Store — Orders',
+    subtitle: 'Official ReLife Store order queue only (excludes user marketplace stores).',
+    items: [
+      ['orders_view', 'View orders & receipts', 'View official store order queue, payment receipts, and order chats.', ReceiptText],
+      ['orders_approve', 'Approve orders', 'Approve pending official store orders and issue keys/deliveries.', ReceiptText],
+      ['orders_reject', 'Reject orders', 'Reject pending official store orders.', ReceiptText],
+    ],
+  },
+  {
+    title: 'Member Moderation',
+    items: [
+      ['members_view', 'View members', 'View member accounts, Discord links, and key counts.', Users],
+      ['members_ban', 'Ban / Unban members', 'Ban or unban lower-role member accounts.', Users],
+      ['members_unlock', 'Unlock login locks', 'Clear temporary failed-login lockouts on member accounts.', Users],
+    ],
   },
   {
     title: 'License Keys',
@@ -58,12 +75,30 @@ const PERMISSION_SECTIONS = [
       ['keys_delete', 'Delete keys', 'Permanently delete standard license keys.', KeyRound],
     ],
   },
+  {
+    title: 'Marketplace & Midman',
+    items: [
+      ['midman', 'Claim & mediate Midman deals', 'Receive waiting midman requests, join claimed chats, and mark Done/Close.', Handshake],
+    ],
+  },
 ];
 
 const ALL_PERMISSION_ITEMS = PERMISSION_SECTIONS.flatMap((section) => section.items);
 
 function expandLegacyPermissions(list = []) {
   const set = new Set(list);
+  if (set.has('products')) {
+    set.delete('products');
+    for (const sub of PRODUCT_SUB_PERMS) set.add(sub);
+  }
+  if (set.has('orders')) {
+    set.delete('orders');
+    for (const sub of ORDER_SUB_PERMS) set.add(sub);
+  }
+  if (set.has('members')) {
+    set.delete('members');
+    for (const sub of MEMBER_SUB_PERMS) set.add(sub);
+  }
   if (set.has('keys')) {
     set.delete('keys');
     for (const sub of KEY_SUB_PERMS) set.add(sub);
@@ -99,6 +134,7 @@ function PermissionEditor({ title, roleCount, roleLabel, action, permissions, po
         {PERMISSION_SECTIONS.map((section) => (
           <div key={section.title} className="space-y-1">
             <p className="text-xs font-semibold uppercase tracking-wider text-[#9c9da8]">{section.title}</p>
+            {section.subtitle && <p className={muted}>{section.subtitle}</p>}
             <div className="divide-y divide-white/10 rounded-xl border border-white/10 bg-black/15 px-3">
               {section.items.map(([id, label, detail, Icon]) => (
                 <div className="flex items-center gap-4 py-2" key={id}>
@@ -235,6 +271,7 @@ export function Members({
   users,
   isOwner,
   isStaff,
+  viewerPermissions = [],
   permissions,
   supportPermissions = [],
   post,
@@ -246,6 +283,8 @@ export function Members({
 }) {
   const [query, setQuery] = useState('');
   const [target, setTarget] = useState(null);
+  const canBan = isOwner || viewerPermissions.includes('members') || viewerPermissions.includes('members_ban');
+  const canUnlock = isOwner || viewerPermissions.includes('members') || viewerPermissions.includes('members_unlock');
   const needle = query.trim().toLowerCase();
   const matches = users.filter(
     (u) =>
@@ -359,13 +398,13 @@ export function Members({
                       {hasRole ? 'Edit roles' : 'Add role'}
                     </button>
                   )}
-                  {canModerate && u.locked && (
+                  {canModerate && canUnlock && u.locked && (
                     <button className={secondary} onClick={() => manage('unlock')}>
                       <Unlock size={15} />
                       Unlock
                     </button>
                   )}
-                  {canModerate &&
+                  {canModerate && canBan &&
                     (u.banned ? (
                       <button className={secondary} onClick={() => manage('unban')}>
                         <CheckCircle2 size={15} />

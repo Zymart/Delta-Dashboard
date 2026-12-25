@@ -1,7 +1,7 @@
 import { randomCode, sha256Hex } from './lib/crypto.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
 import { storeIdFor } from './lib/identity.mjs';
-import { getAccess, getStoreRole, isTrustedStoreRole, isVerifiedSeller } from './lib/roles.mjs';
+import { getAccess, getStoreRole, hasOrderPermission, isTrustedStoreRole, isVerifiedSeller } from './lib/roles.mjs';
 import { getLicenseStore } from './lib/store.mjs';
 import { getPublicProfileMap } from './profile.mjs';
 
@@ -9,6 +9,7 @@ const POST = 'marketplace/catalog/posts/';
 const SHOP = 'marketplace/catalog/stores/';
 const DEAL = 'marketplace/deals/';
 const DEAL_MEDIA = 'marketplace/deal-media/';
+const DEAL_TRANSCRIPT = 'marketplace/deal-transcripts/';
 const validId = /^[a-f0-9]{32}$/;
 const MAX_ATTACHMENT_BYTES = 3_200_000;
 const ALLOWED_MIMES = new Set([
@@ -54,6 +55,9 @@ function roleOf(deal, actor, shopMap = null) {
     if (deal.buyer.id === actor.id) return 'buyer';
     if (actor.owner) return 'owner';
     if (actor.canManageOrders) return 'staff';
+    if (['closed', 'cancelled'].includes(deal.status) && deal.hasTranscript && actor.isSupportOrAbove) {
+      return 'transcript';
+    }
     return null;
   }
   if (deal.buyer.id === actor.id) return 'buyer';
@@ -63,10 +67,111 @@ function roleOf(deal, actor, shopMap = null) {
   } else if (Array.isArray(deal.coSellerIds) && deal.coSellerIds.includes(actor.id)) {
     return 'seller';
   }
+  // Only the ONE staff/support member who claimed this midman deal (plus Owner) can see the active chat!
   if (deal.midman?.id === actor.id && actor.canClaim) return 'midman';
   if (actor.owner) return 'owner';
   if (deal.status === 'waiting' && actor.canClaim) return 'staff';
+  // Once vouched/closed/cancelled, Support+ can view/download the archived transcript (read-only).
+  if (['vouched', 'closed', 'cancelled'].includes(deal.status) && deal.hasTranscript && actor.isSupportOrAbove) {
+    return 'transcript';
+  }
   return null;
+}
+
+function canViewTranscript(deal, actor, shopMap = null) {
+  if (!deal || !actor) return false;
+  if (actor.isSupportOrAbove) return true;
+  if (deal.buyer?.id === actor.id) return true;
+  if (deal.seller?.id === actor.id) return true;
+  if (shopMap && coSellerCanChat(shopMap.get(deal.seller?.id), actor.id)) return true;
+  if (Array.isArray(deal.coSellerIds) && deal.coSellerIds.includes(actor.id)) return true;
+  return false;
+}
+
+function buildTranscriptText(deal, statusLabel) {
+  const lines = [
+    '========================================',
+    '      RELIFE TRANSACTION TRANSCRIPT',
+    '========================================',
+    `Ticket ID : ${deal.id}`,
+    ...(deal.orderId ? [`Order ID  : ${deal.orderId}`] : []),
+    `Item      : ${deal.name}`,
+    `Amount    : ${deal.quantity} x ${deal.price} ${deal.currency || 'PHP'} (Total: ${deal.quantity * deal.price} ${deal.currency || 'PHP'})`,
+    `Status    : ${statusLabel}`,
+    `Buyer     : ${deal.buyer?.name || 'Buyer'}`,
+    `Seller    : ${deal.seller?.name || 'Seller'}`,
+    ...(deal.midman?.name ? [`Midman    : ${deal.midman.name}`] : []),
+    `Created   : ${deal.createdAt || ''}`,
+    `Archived  : ${new Date().toISOString()}`,
+    '----------------------------------------',
+    'CHAT LOG:',
+    '',
+  ];
+  const msgs = Array.isArray(deal.messages) ? deal.messages : [];
+  if (!msgs.length) {
+    lines.push('(No messages were sent in this chat.)');
+  } else {
+    for (const m of msgs) {
+      const ts = m.createdAt ? new Date(m.createdAt).toISOString().replace('T', ' ').slice(0, 19) + ' UTC' : '';
+      const role = m.role ? ` (${m.role})` : '';
+      const textPart = m.text ? m.text : '';
+      const attPart = m.attachment?.name ? ` [Attachment: ${m.attachment.name}]` : '';
+      lines.push(`[${ts}] ${m.name || 'User'}${role}: ${textPart}${attPart}`.trimEnd());
+    }
+  }
+  if (Array.isArray(deal.vouches) && deal.vouches.length) {
+    lines.push('', '----------------------------------------', 'VOUCHES:');
+    for (const v of deal.vouches) {
+      lines.push(`- ${v.author} -> ${v.recipient} (${v.type}): ${v.rating}/5 ${v.text ? `"${v.text}"` : ''}`.trim());
+    }
+  }
+  lines.push('========================================', '');
+  return lines.join('\n');
+}
+
+async function saveTranscriptSnapshot(store, deal, statusLabel) {
+  const existing = await store.getJson(DEAL_TRANSCRIPT + deal.id);
+  const hasMessages = Array.isArray(deal.messages) && deal.messages.length > 0;
+  // If transcript already exists (e.g. saved when vouched, now closing), preserve chat log and append vouches/status.
+  if (existing && !hasMessages) {
+    const updated = {
+      ...existing,
+      status: statusLabel,
+      updatedAt: now(),
+    };
+    await store.setJson(DEAL_TRANSCRIPT + deal.id, updated);
+    return true;
+  }
+  const text = buildTranscriptText(deal, statusLabel);
+  await store.setJson(DEAL_TRANSCRIPT + deal.id, {
+    dealId: deal.id,
+    name: deal.name,
+    status: statusLabel,
+    createdAt: deal.createdAt,
+    archivedAt: now(),
+    text,
+  });
+  return true;
+}
+
+async function readTranscript(store, actor, dealId, preview, shopMap) {
+  const deal = await store.getJson(DEAL + requireId(dealId));
+  if (!deal || !canViewTranscript(deal, actor, shopMap)) {
+    throw new DealError('Transcript unavailable.', 404);
+  }
+  const record = await store.getJson(DEAL_TRANSCRIPT + deal.id);
+  if (!record) throw new DealError('Transcript not found.', 404);
+  if (preview) {
+    return json({ transcript: record });
+  }
+  return new Response(record.text, {
+    headers: {
+      'content-type': 'text/plain; charset=utf-8',
+      'content-disposition': `attachment; filename="relife-transcript-${deal.id.slice(0, 8)}.txt"`,
+      'cache-control': 'private, no-store',
+      'x-content-type-options': 'nosniff',
+    },
+  });
 }
 
 // Never trust roles, participants, payment details, prices or review recipients from a client.
@@ -125,6 +230,8 @@ function present(deal, actor, detail = false, profileMap = null, shopMap = null)
     paymentMethodLabel: deal.payment?.label || '',
     buyerVouched: Boolean(deal.buyerVouched),
     sellerVouched: Boolean(deal.sellerVouched),
+    hasTranscript: Boolean(deal.hasTranscript),
+    canDownloadTranscript: Boolean(deal.hasTranscript) && canViewTranscript(deal, actor, shopMap),
     role,
     actions: allowed(deal, role),
     ...(deal.kind ? { kind: deal.kind } : {}),
@@ -337,9 +444,12 @@ async function change(store, actor, body, shopMap) {
         });
       case 'cancel':
       case 'close': {
+        const nextStatus = body.action === 'close' ? 'closed' : 'cancelled';
         const previousMessages = deal.messages;
+        const hasTranscript = await saveTranscriptSnapshot(store, deal, nextStatus);
         const closed = await update(store, deal, {
-          status: body.action === 'close' ? 'closed' : 'cancelled',
+          status: nextStatus,
+          hasTranscript,
           messages: [],
           payment: null,
         });
@@ -362,11 +472,26 @@ async function change(store, actor, body, shopMap) {
         const nextBuyerVouched = Boolean(deal.buyerVouched || role === 'buyer');
         const nextSellerVouched = Boolean(deal.sellerVouched || role === 'seller');
         const allVouched = nextBuyerVouched && nextSellerVouched;
+        const nextVouches = [...(deal.vouches || []), ...added];
+        if (allVouched) {
+          const previousMessages = deal.messages;
+          await saveTranscriptSnapshot(store, { ...deal, vouches: nextVouches }, 'vouched');
+          const updatedDeal = await update(store, deal, {
+            status: 'vouched',
+            buyerVouched: true,
+            sellerVouched: true,
+            hasTranscript: true,
+            messages: [],
+            vouches: nextVouches,
+          });
+          await deleteDealMedia(store, previousMessages);
+          return updatedDeal;
+        }
         return update(store, deal, {
-          status: allVouched ? 'vouched' : 'completed',
+          status: 'completed',
           buyerVouched: nextBuyerVouched,
           sellerVouched: nextSellerVouched,
-          vouches: [...(deal.vouches || []), ...added],
+          vouches: nextVouches,
         });
       }
       case 'message': {
@@ -438,14 +563,24 @@ export async function handleDeals(req, store) {
     const actor = {
       id: actorId,
       owner: access.isOwner,
+      isSupportOrAbove: access.isOwner || access.isStaff || access.isSupport,
       canClaim: access.permissions.includes('midman'),
-      canManageOrders: access.permissions.includes('orders'),
+      canManageOrders: access.isOwner || hasOrderPermission(access.permissions, 'view'),
       name: displayName || username || 'Member',
       username: username || '',
     };
     const shops = await store.listJson(SHOP);
     const shopMap = new Map(shops.map((s) => [s.id, s]));
     if (req.method === 'GET') {
+      if (query.has('transcript')) {
+        return await readTranscript(
+          store,
+          actor,
+          query.get('transcript'),
+          query.get('preview') === '1',
+          shopMap,
+        );
+      }
       if (query.has('media') && query.has('deal')) {
         return await readDealMedia(store, actor, query.get('deal'), query.get('media'), shopMap);
       }

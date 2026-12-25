@@ -12,7 +12,8 @@ export default function AdminPanel({ isOwner, isStaff = false, permissions = [] 
   const [notice, setNotice] = useState('');
   const [selected, setSelected] = useState('');
   const [filter, setFilter] = useState('all');
-  const canMembers = isOwner || permissions.includes('members');
+  const canMembers =
+    isOwner || permissions.includes('members') || permissions.some((p) => p.startsWith('members_'));
   const canKeys =
     isOwner || permissions.includes('keys') || permissions.some((p) => p.startsWith('keys_'));
 
@@ -107,6 +108,7 @@ export default function AdminPanel({ isOwner, isStaff = false, permissions = [] 
               users={data.users}
               isOwner={isOwner}
               isStaff={isStaff}
+              viewerPermissions={permissions}
               permissions={data.staffPermissions || []}
               supportPermissions={data.supportPermissions || []}
               post={post}

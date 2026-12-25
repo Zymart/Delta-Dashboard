@@ -25,7 +25,15 @@ import {
 } from './lib/store.mjs';
 import { applyKeyTimeChange, sanitizeKeyForClient } from './lib/license-core.mjs';
 import { json } from './lib/http.mjs';
-import { getAccess, hasKeyPermission, isStaffAccount, isSupportAccount, ownerIds } from './lib/roles.mjs';
+import {
+  getAccess,
+  hasKeyPermission,
+  hasMemberPermission,
+  hasOrderPermission,
+  isStaffAccount,
+  isSupportAccount,
+  ownerIds,
+} from './lib/roles.mjs';
 
 export const RELEASE_NOTES_CHANNEL_ID = '1585655471732293733';
 const RELIFE_APP_DOWNLOAD_URL =
@@ -274,7 +282,7 @@ export async function handleBotBridge(req, store) {
   }
 
   if (action === 'listPendingOrders') {
-    if (!can('orders')) {
+    if (!actor.isOwner && !hasOrderPermission(actor.permissions, 'view')) {
       return json({ ok: false, error: 'FORBIDDEN', message: 'Orders permission required.' }, 403);
     }
     const orders = (await getAllOrders(store))
@@ -298,11 +306,12 @@ export async function handleBotBridge(req, store) {
   }
 
   if (action === 'reviewOrder') {
-    if (!can('orders')) {
-      return json({ ok: false, error: 'FORBIDDEN', message: 'Orders permission required.' }, 403);
+    const decision = String(body.decision || '').trim().toLowerCase();
+    const neededOrderPerm = decision === 'reject' ? 'reject' : 'approve';
+    if (!actor.isOwner && !hasOrderPermission(actor.permissions, neededOrderPerm)) {
+      return json({ ok: false, error: 'FORBIDDEN', message: 'Order permission required.' }, 403);
     }
     const orderId = String(body.orderId || '').trim();
-    const decision = String(body.decision || '').trim().toLowerCase();
     const ownerMessage = String(body.ownerMessage || '').trim().slice(0, 2000);
     if (!orderId || !['approve', 'reject'].includes(decision)) {
       return json({ ok: false, error: 'INVALID_REQUEST', message: 'Provide orderId and approve/reject.' }, 400);
@@ -568,10 +577,12 @@ export async function handleBotBridge(req, store) {
   }
 
   if (action === 'userAction') {
-    if (!can('members')) {
+    const subAction = String(body.subAction || '').trim();
+    const neededMemberPerm =
+      subAction === 'info' ? 'view' : subAction === 'unlock' ? 'unlock' : 'ban';
+    if (!actor.isOwner && !hasMemberPermission(actor.permissions, neededMemberPerm)) {
       return json({ ok: false, error: 'FORBIDDEN', message: 'Members permission required.' }, 403);
     }
-    const subAction = String(body.subAction || '').trim();
     const targetId = cleanDiscordId(body.targetDiscordId);
     if (!targetId) return json({ ok: false, error: 'Valid target Discord ID required.' }, 400);
     const acc = await getAccountByDiscordId(store, targetId);

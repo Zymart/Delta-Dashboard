@@ -26,6 +26,9 @@ import {
   getAccess,
   getVerifiedSellers,
   hasKeyPermission,
+  hasMemberPermission,
+  hasOrderPermission,
+  hasProductPermission,
   isStaffAccount,
   isSupportAccount,
   isVerifiedSeller,
@@ -110,9 +113,11 @@ export default (req) => handleAdmin(req, getLicenseStore());
 
 export async function handleAdmin(req, store) {
   const auth = await resolveAdminAuth(req, store);
-  const can = (permission) => auth.permissions.includes(permission);
   const canViewKeys = auth.isOwner || hasKeyPermission(auth.permissions, 'view');
-  if (!canViewKeys && !['members', 'products', 'orders'].some(can)) {
+  const canViewMembers = auth.isOwner || hasMemberPermission(auth.permissions, 'view');
+  const canViewOrders = auth.isOwner || hasOrderPermission(auth.permissions, 'view');
+  const canViewProducts = auth.isOwner || hasProductPermission(auth.permissions, 'view');
+  if (!canViewKeys && !canViewMembers && !canViewOrders && !canViewProducts) {
     return json({ error: 'FORBIDDEN', message: 'Administrative access required.' }, 403);
   }
 
@@ -136,13 +141,13 @@ export async function handleAdmin(req, store) {
       getGlobalConfig(store),
       auth.isOwner ? fetchGithubLatestAppVersion(forceRefresh) : '',
       auth.isOwner ? fetchGithubLatestReleaseNotes(forceRefresh) : '',
-      can('members') ? getAllAccounts(store) : [],
-      can('orders') ? getAllOrders(store) : [],
-      can('members') ? store.listJson('staff/') : [],
-      can('members') ? store.listJson('support/') : [],
+      canViewMembers ? getAllAccounts(store) : [],
+      canViewOrders ? getAllOrders(store) : [],
+      canViewMembers ? store.listJson('staff/') : [],
+      canViewMembers ? store.listJson('support/') : [],
       auth.isOwner ? staffPermissions(store) : auth.permissions,
       auth.isOwner ? supportPermissions(store) : [],
-      can('members') ? getVerifiedSellers(store) : new Set(),
+      canViewMembers ? getVerifiedSellers(store) : new Set(),
     ]);
     const owners = ownerIds(config);
     const staffIds = new Set(staff.map((entry) => entry.accountId));
@@ -195,7 +200,14 @@ export async function handleAdmin(req, store) {
 
     // All new actions default to owner-only until explicitly delegated.
     if (!auth.isOwner) {
-      let allowed = action === 'manageUser' && can('members');
+      let allowed = false;
+      if (action === 'manageUser') {
+        const sub = String(body.subAction || '').trim();
+        allowed =
+          sub === 'unlock'
+            ? hasMemberPermission(auth.permissions, 'unlock')
+            : (sub === 'ban' || sub === 'unban') && hasMemberPermission(auth.permissions, 'ban');
+      }
       if (KEY_ACTIONS.includes(action)) {
         allowed = hasKeyPermission(auth.permissions, action);
         if (action === 'updateKey' && body.daysValid != null && !hasKeyPermission(auth.permissions, 'time')) {

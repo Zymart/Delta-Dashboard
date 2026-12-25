@@ -402,3 +402,161 @@ test('Profiles, public background, marketplace QR methods, tandem co-sellers (up
   assert.equal(bg.profile.stats.completedDeals, 1);
   assert.doesNotMatch(JSON.stringify(bg), /@example\.test|discord_support/);
 });
+
+test('Granular official store permissions & auto-transcript privacy (Support+ and buyer/seller only)', async (t) => {
+  const { store, call } = await setup(t);
+  await call('owner', { action: 'setMemberRole', accountId: 'staff', role: 'staff' }, handleAdmin);
+  await call('owner', { action: 'setMemberRole', accountId: 'support', role: 'support' }, handleAdmin);
+
+  // Create an official product as Owner
+  const createdProd = await call(
+    'owner',
+    {
+      action: 'saveProduct',
+      product: {
+        name: 'Official Key',
+        price: 200,
+        currency: 'PHP',
+        stock: 5,
+        paymentOptions: [{ id: 'pm_1', label: 'GCash', mode: 'details', accountDetails: '0917000' }],
+      },
+    },
+    handleProducts,
+  );
+
+  // Give Staff ONLY products_edit + orders_view + orders_reject
+  await call(
+    'owner',
+    { action: 'setStaffPermissions', permissions: ['products_edit', 'orders_view', 'orders_reject', 'midman'] },
+    handleAdmin,
+  );
+  // Staff CAN edit existing official product, CANNOT add new product, CANNOT delete product
+  await call(
+    'staff',
+    {
+      action: 'saveProduct',
+      product: {
+        id: createdProd.product.id,
+        name: 'Official Key Edited',
+        price: 210,
+        currency: 'PHP',
+        stock: 5,
+        paymentOptions: [{ id: 'pm_1', label: 'GCash', mode: 'details', accountDetails: '0917000' }],
+      },
+    },
+    handleProducts,
+  );
+  await call(
+    'staff',
+    {
+      action: 'saveProduct',
+      product: {
+        name: 'Forbidden New',
+        price: 50,
+        currency: 'PHP',
+        stock: 1,
+        paymentOptions: [{ id: 'pm_1', label: 'GCash', mode: 'details', accountDetails: '0917000' }],
+      },
+    },
+    handleProducts,
+    '',
+    403,
+  );
+  await call('staff', { action: 'deleteProduct', id: createdProd.product.id }, handleProducts, '', 403);
+
+  // Buyer places official order -> Staff can view & reject, CANNOT approve!
+  const ord = await call(
+    'buyer',
+    {
+      action: 'createOrder',
+      productId: createdProd.product.id,
+      paymentMethodId: 'pm_1',
+      quantity: 1,
+      referenceNo: 'REF555111',
+      receiptImage: png,
+    },
+    handleOrders,
+  );
+  const queue = await call('staff', null, handleOrders, '?all=1');
+  const qItem = queue.orders.find((o) => o.id === ord.order.id);
+  assert.equal(qItem.canApprove, false);
+  assert.equal(qItem.canReject, true);
+  await call('staff', { action: 'approveOrder', orderId: ord.order.id }, handleOrders, '', 403);
+  const rej = await call('staff', { action: 'rejectOrder', orderId: ord.order.id, ownerMessage: 'Bad ref' }, handleOrders);
+  assert.equal(rej.order.status, 'rejected');
+
+  // Mediated deal: active chat visible ONLY to buyer, seller, claimed midman (staff), and Owner — NOT support/other!
+  await call('other', { action: 'saveStore', name: 'Other Shop' }, handleMarketplace);
+  const mpPost = await call(
+    'other',
+    {
+      action: 'savePost',
+      name: 'Midman Item',
+      price: 99,
+      stock: 3,
+      description: 'Test',
+      banner: png,
+      paymentMethods: [{ label: 'GCash', details: '0917888' }],
+    },
+    handleMarketplace,
+  );
+  const bought = await call(
+    'buyer',
+    {
+      action: 'buy',
+      postId: mpPost.post.id,
+      quantity: 1,
+      methodIndex: 0,
+      midman: true,
+      updatedAt: mpPost.post.updatedAt,
+    },
+    handleDeals,
+  );
+  await call('staff', { action: 'claim', id: bought.deal.id }, handleDeals);
+  await call('buyer', { action: 'message', id: bought.deal.id, text: 'Secret midman talk' }, handleDeals);
+  // Owner CAN see active chat, Support (unclaimed) CANNOT see active chat
+  assert.equal((await call('owner', null, handleDeals, '?id=' + bought.deal.id)).deal.messages.length, 1);
+  await call('support', null, handleDeals, '?id=' + bought.deal.id, 404);
+
+  // Done Transaction -> Both Buyer & Seller vouch -> Live chat immediately cleared & auto-transcript created!
+  await call('staff', { action: 'complete', id: bought.deal.id }, handleDeals);
+  await call(
+    'buyer',
+    { action: 'vouch', id: bought.deal.id, seller: { rating: 5 }, midman: { rating: 5 } },
+    handleDeals,
+  );
+  const vouched = await call(
+    'other',
+    { action: 'vouch', id: bought.deal.id, buyer: { rating: 5 }, midman: { rating: 5 } },
+    handleDeals,
+  );
+  assert.equal(vouched.deal.status, 'vouched');
+  assert.deepEqual(vouched.deal.messages, []);
+  assert.equal(vouched.deal.hasTranscript, true);
+
+  // Buyer, Seller (other), Support, Staff, and Owner CAN read transcript; an unrelated regular member CANNOT!
+  for (const viewer of ['buyer', 'other', 'support', 'staff', 'owner']) {
+    const tr = await call(viewer, null, handleDeals, `?transcript=${bought.deal.id}&preview=1`);
+    assert.match(tr.transcript.text, /Secret midman talk/);
+  }
+  // Unrelated member account
+  await saveAccount(store, {
+    id: 'stranger',
+    email: 'stranger@example.test',
+    emailVerified: true,
+    discordId: 'discord_stranger',
+    discordUsername: 'stranger',
+    tokenVersion: 1,
+  });
+  const strangerToken = signSession(
+    { accountId: 'stranger', tokenVersion: 1, exp: Date.now() + 60_000 },
+    getSessionSecret(),
+  );
+  const strangerRes = await handleDeals(
+    new Request(`https://example.test/api/deals?transcript=${bought.deal.id}&preview=1`, {
+      headers: { cookie: 'delta_session=' + strangerToken },
+    }),
+    store,
+  );
+  assert.equal(strangerRes.status, 404);
+});

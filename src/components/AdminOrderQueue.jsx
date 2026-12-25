@@ -23,8 +23,18 @@ import {
 function OrderReview({ order, review }) {
   const [message, setMessage] = useState('');
   const [highlights, setHighlights] = useState([]);
+  const canApprove = order.canApprove !== false;
+  const canReject = order.canReject !== false;
   const update = (id, patch) =>
     setHighlights(highlights.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+
+  if (!canApprove && !canReject) {
+    return (
+      <p className={muted + ' border-t border-white/10 pt-3'}>
+        View-only access — approve/reject permissions are not enabled for your role.
+      </p>
+    );
+  }
 
   function send(action) {
     if (action === 'rejectOrder' && !window.confirm('Reject order ' + order.id + '?')) return;
@@ -42,49 +52,58 @@ function OrderReview({ order, review }) {
           onChange={(e) => setMessage(e.target.value)}
         />
       </Field>
-      {highlights.map((h) => (
-        <div key={h.id} className="admin-highlight flex flex-col gap-2 sm:flex-row">
-          <input
-            aria-label="Highlight label"
-            className={field + ' sm:max-w-44'}
-            value={h.label}
-            placeholder="Label"
-            maxLength="80"
-            onChange={(e) => update(h.id, { label: e.target.value })}
-          />
-          <input
-            aria-label="Highlight value"
-            className={field}
-            value={h.value}
-            placeholder="Value or URL"
-            maxLength="600"
-            onChange={(e) => update(h.id, { value: e.target.value })}
-          />
-          <button
-            className={danger}
-            aria-label="Remove highlight"
-            onClick={() => setHighlights(highlights.filter((item) => item.id !== h.id))}
-          >
-            <Trash2 size={16} />
-          </button>
-        </div>
-      ))}
+      {canApprove &&
+        highlights.map((h) => (
+          <div key={h.id} className="admin-highlight flex flex-col gap-2 sm:flex-row">
+            <input
+              aria-label="Highlight label"
+              className={field + ' sm:max-w-44'}
+              value={h.label}
+              placeholder="Label"
+              maxLength="80"
+              onChange={(e) => update(h.id, { label: e.target.value })}
+            />
+            <input
+              aria-label="Highlight value"
+              className={field}
+              value={h.value}
+              placeholder="Value or URL"
+              maxLength="600"
+              onChange={(e) => update(h.id, { value: e.target.value })}
+            />
+            <button
+              className={danger}
+              aria-label="Remove highlight"
+              onClick={() => setHighlights(highlights.filter((item) => item.id !== h.id))}
+            >
+              <Trash2 size={16} />
+            </button>
+          </div>
+        ))}
       <div className={toolbar + ' admin-actions'}>
-        <button
-          className={secondary}
-          disabled={highlights.length >= 20}
-          onClick={() => setHighlights([...highlights, { id: crypto.randomUUID(), label: '', value: '' }])}
-        >
-          <Plus size={14} />
-          Add highlight
-        </button>
+        {canApprove ? (
+          <button
+            className={secondary}
+            disabled={highlights.length >= 20}
+            onClick={() => setHighlights([...highlights, { id: crypto.randomUUID(), label: '', value: '' }])}
+          >
+            <Plus size={14} />
+            Add highlight
+          </button>
+        ) : (
+          <span />
+        )}
         <div className={row + ' admin-review'}>
-          <button className={danger} onClick={() => send('rejectOrder')}>
-            Reject
-          </button>
-          <button className={primary} onClick={() => send('approveOrder')}>
-            {order.includeRelifeSub ? 'Approve and issue keys' : 'Approve and send'}
-          </button>
+          {canReject && (
+            <button className={danger} onClick={() => send('rejectOrder')}>
+              Reject
+            </button>
+          )}
+          {canApprove && (
+            <button className={primary} onClick={() => send('approveOrder')}>
+              {order.includeRelifeSub ? 'Approve and issue keys' : 'Approve and send'}
+            </button>
+          )}
         </div>
       </div>
     </div>

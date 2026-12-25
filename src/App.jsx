@@ -140,9 +140,14 @@ export default function App() {
   );
   const openDeal = (id) => navigate('/transactions' + (id ? '?id=' + encodeURIComponent(id) : ''));
   const setup = authenticated && !ready && path !== '/reset-password';
-  const allowProducts = isOwner || permissions.some((p) => ['orders', 'products'].includes(p));
+  const allowProducts =
+    isOwner ||
+    permissions.some(
+      (p) => p === 'orders' || p === 'products' || p.startsWith('orders_') || p.startsWith('products_'),
+    );
   const allowManagement =
-    isOwner || permissions.some((p) => p === 'members' || p === 'keys' || p.startsWith('keys_'));
+    isOwner ||
+    permissions.some((p) => p === 'members' || p === 'keys' || p.startsWith('members_') || p.startsWith('keys_'));
   const canAccess = (route) => {
     if (route === '/admin/products') return ready && allowProducts;
     if (route === '/admin/configure') return ready && allowManagement;

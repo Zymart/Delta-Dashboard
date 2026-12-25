@@ -1,6 +1,24 @@
 import { getAllAccounts, getGlobalConfig, getOwnerDiscordIds } from './store.mjs';
 import { storeIdFor } from './identity.mjs';
 
+export const PRODUCT_SUB_PERMISSIONS = Object.freeze([
+  'products_add',
+  'products_edit',
+  'products_delete',
+]);
+
+export const ORDER_SUB_PERMISSIONS = Object.freeze([
+  'orders_view',
+  'orders_approve',
+  'orders_reject',
+]);
+
+export const MEMBER_SUB_PERMISSIONS = Object.freeze([
+  'members_view',
+  'members_ban',
+  'members_unlock',
+]);
+
 export const KEY_SUB_PERMISSIONS = Object.freeze([
   'keys_reset_hwid',
   'keys_ban',
@@ -11,14 +29,64 @@ export const KEY_SUB_PERMISSIONS = Object.freeze([
 
 export const STAFF_PERMISSIONS = Object.freeze([
   'products',
+  ...PRODUCT_SUB_PERMISSIONS,
   'orders',
+  ...ORDER_SUB_PERMISSIONS,
   'members',
+  ...MEMBER_SUB_PERMISSIONS,
   'keys',
   ...KEY_SUB_PERMISSIONS,
   'midman',
 ]);
 
 export const SUPPORT_DEFAULT_PERMISSIONS = Object.freeze(['keys_reset_hwid']);
+
+export function hasProductPermission(permissions = [], action = 'view') {
+  if (!Array.isArray(permissions)) return false;
+  if (permissions.includes('products')) return true;
+  switch (action) {
+    case 'view':
+      return PRODUCT_SUB_PERMISSIONS.some((p) => permissions.includes(p));
+    case 'add':
+      return permissions.includes('products_add');
+    case 'edit':
+      return permissions.includes('products_edit');
+    case 'delete':
+      return permissions.includes('products_delete');
+    default:
+      return false;
+  }
+}
+
+export function hasOrderPermission(permissions = [], action = 'view') {
+  if (!Array.isArray(permissions)) return false;
+  if (permissions.includes('orders')) return true;
+  switch (action) {
+    case 'view':
+      return ORDER_SUB_PERMISSIONS.some((p) => permissions.includes(p));
+    case 'approve':
+      return permissions.includes('orders_approve');
+    case 'reject':
+      return permissions.includes('orders_reject');
+    default:
+      return false;
+  }
+}
+
+export function hasMemberPermission(permissions = [], action = 'view') {
+  if (!Array.isArray(permissions)) return false;
+  if (permissions.includes('members')) return true;
+  switch (action) {
+    case 'view':
+      return MEMBER_SUB_PERMISSIONS.some((p) => permissions.includes(p));
+    case 'ban':
+      return permissions.includes('members_ban');
+    case 'unlock':
+      return permissions.includes('members_unlock');
+    default:
+      return false;
+  }
+}
 
 export function hasKeyPermission(permissions = [], action = 'view') {
   if (!Array.isArray(permissions)) return false;

@@ -19,17 +19,19 @@ import {
 import AdminProductEditor from './AdminProductEditor.jsx';
 import AdminOrderQueue from './AdminOrderQueue.jsx';
 
-function ProductList({ products, edit, remove }) {
+function ProductList({ products, canAdd, canEdit, canDelete, edit, remove }) {
   const [query, setQuery] = useState('');
   const matches = products.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <>
       <div className={toolbar + ' admin-filters'}>
         <SearchBox value={query} setValue={setQuery} label="Search products" />
-        <button className={primary} onClick={() => edit({})}>
-          <Plus size={16} />
-          Add product
-        </button>
+        {canAdd && (
+          <button className={primary} onClick={() => edit({})}>
+            <Plus size={16} />
+            Add product
+          </button>
+        )}
       </div>
       <div className={panel + ' divide-y divide-white/10'}>
         {!matches.length && (
@@ -74,17 +76,21 @@ function ProductList({ products, edit, remove }) {
                 </p>
               </div>
               <div className={row}>
-                <button className={secondary} onClick={() => edit(p)}>
-                  <Edit3 size={15} />
-                  Edit
-                </button>
-                <button
-                  className={danger}
-                  aria-label={'Delete ' + p.name}
-                  onClick={() => window.confirm('Delete ' + p.name + '?') && remove(p.id)}
-                >
-                  <Trash2 size={16} />
-                </button>
+                {canEdit && (
+                  <button className={secondary} onClick={() => edit(p)}>
+                    <Edit3 size={15} />
+                    Edit
+                  </button>
+                )}
+                {canDelete && (
+                  <button
+                    className={danger}
+                    aria-label={'Delete ' + p.name}
+                    onClick={() => window.confirm('Delete ' + p.name + '?') && remove(p.id)}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                )}
               </div>
             </div>
           </article>
@@ -95,8 +101,12 @@ function ProductList({ products, edit, remove }) {
 }
 
 export default function OwnerProductsPanel({ onProductsChanged, onOpenChat, isOwner, permissions = [] }) {
-  const canProducts = isOwner || permissions.includes('products');
-  const canOrders = isOwner || permissions.includes('orders');
+  const canAdd = isOwner || permissions.includes('products') || permissions.includes('products_add');
+  const canEdit = isOwner || permissions.includes('products') || permissions.includes('products_edit');
+  const canDelete = isOwner || permissions.includes('products') || permissions.includes('products_delete');
+  const canProducts = canAdd || canEdit || canDelete;
+  const canOrders =
+    isOwner || permissions.includes('orders') || permissions.some((p) => p.startsWith('orders_'));
   const [selected, setSelected] = useState('');
   const [catalog, setCatalog] = useState(null);
   const [orders, setOrders] = useState(null);
@@ -240,6 +250,9 @@ export default function OwnerProductsPanel({ onProductsChanged, onOpenChat, isOw
           ) : (
             <ProductList
               products={catalog.products}
+              canAdd={canAdd}
+              canEdit={canEdit}
+              canDelete={canDelete}
               edit={edit}
               remove={(id) => submit({ action: 'deleteProduct', id })}
             />

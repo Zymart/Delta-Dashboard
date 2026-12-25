@@ -738,6 +738,78 @@ function Conversation({ deal, busy, submit }) {
   );
 }
 
+function TranscriptBox({ deal }) {
+  const [preview, setPreview] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const downloadUrl = `/api/deals?transcript=${encodeURIComponent(deal.id)}`;
+
+  async function togglePreview() {
+    if (preview) {
+      setPreview(null);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const { transcript } = await request(`deals?transcript=${encodeURIComponent(deal.id)}&preview=1`);
+      setPreview(transcript?.text || '');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <section className="relife-card flex flex-col items-center justify-center gap-4 rounded-2xl p-6 text-center">
+      <div className="grid size-12 place-items-center rounded-full bg-white/5 text-cyan-300">
+        {deal.hasTranscript ? <FileText size={24} /> : <LockKeyhole size={24} />}
+      </div>
+      <div className="space-y-1">
+        <h2 className="text-base font-semibold text-white">
+          {deal.status === 'vouched'
+            ? 'Live chat removed — Auto-Transcript saved'
+            : deal.status === 'closed'
+              ? 'Transaction closed — Transcript archived'
+              : 'Transaction cancelled'}
+        </h2>
+        <p className="muted max-w-md text-xs leading-relaxed">
+          {deal.hasTranscript
+            ? 'The live chat has been removed and saved as a downloadable transcript visible only to the Buyer, Seller, and Support+.'
+            : 'Chat history is no longer active.'}
+        </p>
+      </div>
+      {deal.hasTranscript && deal.canDownloadTranscript && (
+        <div className="flex flex-wrap justify-center gap-2">
+          <a
+            href={downloadUrl}
+            download={`relife-transcript-${deal.id.slice(0, 8)}.txt`}
+            className="btn primary"
+          >
+            <Download size={16} />
+            Download transcript (.txt)
+          </a>
+          <button type="button" className="btn" disabled={loading} onClick={togglePreview}>
+            <FileText size={16} />
+            {loading ? 'Loading…' : preview ? 'Hide preview' : 'View transcript'}
+          </button>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="error text-xs">
+          {error}
+        </p>
+      )}
+      {preview != null && (
+        <pre className="max-h-80 w-full overflow-auto rounded-xl border border-white/10 bg-black/40 p-4 text-left font-mono text-xs leading-relaxed text-zinc-200 whitespace-pre-wrap">
+          {preview}
+        </pre>
+      )}
+    </section>
+  );
+}
+
 function Transaction({ id, onSelect, refresh }) {
   const [deal, setDeal] = useState(null);
   const [pending, setPending] = useState('');
@@ -747,6 +819,7 @@ function Transaction({ id, onSelect, refresh }) {
   const [expanded, setExpanded] = useState(false);
   const reading = useRef(null);
   const ended = !!deal && ['closed', 'cancelled'].includes(deal.status);
+  const chatArchived = !!deal && ['vouched', 'closed', 'cancelled'].includes(deal.status);
 
   const load = useCallback(async () => {
     if (reading.current) return;
@@ -937,15 +1010,8 @@ function Transaction({ id, onSelect, refresh }) {
                 </div>
               )}
             </aside>
-            {ended ? (
-              <div className="empty">
-                <LockKeyhole size={24} />
-                <p>
-                  {deal.status === 'closed'
-                    ? 'Transaction closed. Chat history deleted.'
-                    : 'Transaction cancelled.'}
-                </p>
-              </div>
+            {chatArchived ? (
+              <TranscriptBox deal={deal} />
             ) : (
               <Conversation deal={deal} busy={!!pending} submit={submit} />
             )}
