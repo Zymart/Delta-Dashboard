@@ -26,14 +26,11 @@ const dateFmt = new Intl.DateTimeFormat('en', {
   year: 'numeric',
 });
 
-export default function ReferralsPanel({ onNavigate, onSessionRefresh }) {
+export default function ReferralsPanel({ onNavigate }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const [copied, setCopied] = useState('');
-  const [claimCode, setClaimCode] = useState('');
-  const [claiming, setClaiming] = useState(false);
 
   const load = useCallback(async () => {
     setError('');
@@ -63,27 +60,6 @@ export default function ReferralsPanel({ onNavigate, onSessionRefresh }) {
       setTimeout(() => setCopied(''), 2200);
     } catch {
       setError('Could not copy automatically. Please select and copy manually.');
-    }
-  }
-
-  async function submitClaim(e) {
-    e.preventDefault();
-    if (claiming || !claimCode.trim()) return;
-    setClaiming(true);
-    setError('');
-    setNotice('');
-    try {
-      await request('referrals', {
-        action: 'claimInviteCode',
-        inviteCode: claimCode.trim(),
-      });
-      setClaimCode('');
-      setNotice('Invite code linked! Your friend has been credited +1 invite.');
-      await Promise.all([load(), onSessionRefresh?.()]);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setClaiming(false);
     }
   }
 
@@ -119,11 +95,6 @@ export default function ReferralsPanel({ onNavigate, onSessionRefresh }) {
       {error && (
         <p role="alert" className="notice error">
           {error}
-        </p>
-      )}
-      {notice && (
-        <p role="status" className="notice">
-          {notice}
         </p>
       )}
 
@@ -214,29 +185,6 @@ export default function ReferralsPanel({ onNavigate, onSessionRefresh }) {
           <p className="muted mt-1 text-xs">Permanent invite code active on your account.</p>
         </div>
       </div>
-
-      {/* Optional one-time friend code claim for existing users who haven't claimed one */}
-      {!ref?.referredBy && (
-        <form
-          onSubmit={submitClaim}
-          className="relife-card flex flex-wrap items-end gap-3 rounded-2xl border border-cyan-400/20 p-4"
-        >
-          <label className="min-w-[210px] flex-1 space-y-1.5 text-sm">
-            <span className="font-semibold text-white">Were you invited by a friend?</span>
-            <input
-              className="field font-mono uppercase tracking-wider"
-              maxLength={24}
-              placeholder="Enter friend’s code (e.g. RL-A7K2M9)"
-              value={claimCode}
-              onChange={(e) => setClaimCode(e.target.value.toUpperCase())}
-            />
-          </label>
-          <button type="submit" className="btn primary" disabled={claiming || !claimCode.trim()}>
-            <UserPlus size={16} />
-            {claiming ? 'Linking…' : 'Apply Friend’s Code'}
-          </button>
-        </form>
-      )}
 
       {/* Invited Friends + Top Inviters Leaderboard */}
       <div className="grid gap-6 lg:grid-cols-2">

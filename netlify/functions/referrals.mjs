@@ -185,18 +185,20 @@ export async function handleReferrals(req, store) {
       if (!body || typeof body !== 'object') return json({ error: 'Invalid JSON.' }, 400);
       const action = String(body.action || '').trim();
 
-      if (action === 'completeOnboarding' || action === 'claimInviteCode') {
-        const isClaimOnly = action === 'claimInviteCode';
-        const rawSource = String(body.discoverySource || (isClaimOnly ? 'friend' : '')).trim().toLowerCase();
-        if (!isClaimOnly && !DISCOVERY_SOURCES.includes(rawSource)) {
+      if (action === 'completeOnboarding') {
+        if (myRef.onboardingDone || myRef.discoverySource) {
+          return json({ error: 'Onboarding is only available for new users.' }, 409);
+        }
+        const rawSource = String(body.discoverySource || '').trim().toLowerCase();
+        if (!DISCOVERY_SOURCES.includes(rawSource)) {
           return json({ error: 'Please choose where you found this website.' }, 400);
         }
 
         const rawCode = normalizeInviteCode(body.inviteCode);
-        let inviterId = myRef.referredBy || '';
-        let appliedCode = myRef.referredByCode || '';
+        let inviterId = '';
+        let appliedCode = '';
 
-        if (isClaimOnly || rawSource === 'friend') {
+        if (rawSource === 'friend') {
           if (myRef.referredBy) {
             return json({ error: 'You already redeemed an invite code on this account.' }, 409);
           }
@@ -216,7 +218,7 @@ export async function handleReferrals(req, store) {
 
         const updated = {
           ...myRef,
-          discoverySource: isClaimOnly ? myRef.discoverySource || 'friend' : rawSource,
+          discoverySource: rawSource,
           referredBy: inviterId,
           referredByCode: appliedCode,
           onboardingDone: true,

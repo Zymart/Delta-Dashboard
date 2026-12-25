@@ -8,7 +8,6 @@ import {
   Plus,
   RefreshCw,
   RotateCw,
-  Sparkles,
   Trash2,
   Trophy,
   UserPlus,
@@ -32,16 +31,7 @@ const SLICE_PALETTE = [
   '#9333ea',
 ];
 
-const DEMO_SLICES = [
-  { id: 'd1', name: 'ReLife Key' },
-  { id: 'd2', name: 'Bonus Slot' },
-  { id: 'd3', name: 'GCash Prize' },
-  { id: 'd4', name: 'VIP Pilot' },
-  { id: 'd5', name: 'Robux Pack' },
-  { id: 'd6', name: 'Mystery Box' },
-  { id: 'd7', name: 'Grand Prize' },
-  { id: 'd8', name: 'Lucky Spin' },
-];
+const EMPTY_WHEEL_SLICES = 8;
 
 const dateTimeFmt = new Intl.DateTimeFormat('en', {
   month: 'short',
@@ -94,8 +84,8 @@ function SpinWheelCanvas({ segments, rotationDeg, spinning }) {
     const cy = size / 2;
     const outerR = size / 2 - 8;
     const wheelR = outerR - 14;
-    const items = segments.length ? segments : DEMO_SLICES;
-    const n = items.length;
+    const hasEntries = segments.length > 0;
+    const n = hasEntries ? segments.length : EMPTY_WHEEL_SLICES;
     const sliceRad = (Math.PI * 2) / n;
     const rotRad = (rotationDeg * Math.PI) / 180;
 
@@ -137,26 +127,31 @@ function SpinWheelCanvas({ segments, rotationDeg, spinning }) {
       ctx.moveTo(0, 0);
       ctx.arc(0, 0, wheelR, start, end);
       ctx.closePath();
-      ctx.fillStyle = SLICE_PALETTE[i % SLICE_PALETTE.length];
+      ctx.fillStyle = hasEntries
+        ? SLICE_PALETTE[i % SLICE_PALETTE.length]
+        : i % 2 === 0
+          ? '#221c2b'
+          : '#2b2236';
       ctx.fill();
       ctx.lineWidth = 1.5;
       ctx.strokeStyle = 'rgba(15, 12, 20, 0.72)';
       ctx.stroke();
 
-      // Label
-      ctx.save();
-      ctx.rotate(start + sliceRad / 2);
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#ffffff';
-      const fontSize = n > 16 ? 10 : n > 10 ? 11.5 : 13;
-      ctx.font = `700 ${fontSize}px Inter, system-ui, sans-serif`;
-      ctx.shadowColor = 'rgba(0,0,0,0.65)';
-      ctx.shadowBlur = 4;
-      const rawName = String(items[i].name || 'Player');
-      const label = rawName.length > 14 ? rawName.slice(0, 13) + '…' : rawName;
-      ctx.fillText(label, wheelR - 14, 0);
-      ctx.restore();
+      if (hasEntries) {
+        ctx.save();
+        ctx.rotate(start + sliceRad / 2);
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff';
+        const fontSize = n > 16 ? 10 : n > 10 ? 11.5 : 13;
+        ctx.font = `700 ${fontSize}px Inter, system-ui, sans-serif`;
+        ctx.shadowColor = 'rgba(0,0,0,0.65)';
+        ctx.shadowBlur = 4;
+        const rawName = String(segments[i].name || 'Player');
+        const label = rawName.length > 14 ? rawName.slice(0, 13) + '…' : rawName;
+        ctx.fillText(label, wheelR - 14, 0);
+        ctx.restore();
+      }
     }
     ctx.restore();
 
@@ -173,10 +168,10 @@ function SpinWheelCanvas({ segments, rotationDeg, spinning }) {
     ctx.stroke();
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 11px Inter, system-ui, sans-serif';
+    ctx.font = '800 10px Inter, system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('SPIN', cx, cy);
+    ctx.fillText(hasEntries ? `${n} IN` : '0 IN', cx, cy);
 
     ctx.restore();
   }, [segments, rotationDeg, spinning]);
@@ -261,12 +256,12 @@ export default function GiveawaysPanel({ onNavigate, onRequireAuth }) {
   // Eligible remaining entries for the selected giveaway
   const liveWheelSegments = useMemo(() => {
     if (spinPool && spinPool.length) return spinPool;
-    if (!selected) return DEMO_SLICES;
+    if (!selected) return [];
     const winIds = new Set((selected.winners || []).map((w) => w.id));
     const remaining = (selected.entries || []).filter((e) => !winIds.has(e.id));
     if (remaining.length) return remaining;
     if (selected.entries?.length) return selected.entries;
-    return DEMO_SLICES;
+    return [];
   }, [selected, spinPool]);
 
   const animateWheelToIndex = useCallback((segmentsCount, targetIndex, onDone) => {
@@ -343,23 +338,6 @@ export default function GiveawaysPanel({ onNavigate, onRequireAuth }) {
     }
   }
 
-  function spinDemo() {
-    if (spinning) return;
-    setError('');
-    setWinnerBanner(null);
-    const items = liveWheelSegments.length ? liveWheelSegments : DEMO_SLICES;
-    const idx = Math.floor(Math.random() * items.length);
-    setSpinPool(items);
-    animateWheelToIndex(items.length, idx, () => {
-      setSpinPool(null);
-      setWinnerBanner({
-        prize: selected?.prize || 'Demo Spin',
-        winner: items[idx],
-        official: false,
-      });
-    });
-  }
-
   async function createGiveaway(e) {
     e.preventDefault();
     if (busyId) return;
@@ -384,9 +362,11 @@ export default function GiveawaysPanel({ onNavigate, onRequireAuth }) {
         minInvites: 0,
         description: '',
       });
-      setGiveaways((prev) => [res.giveaway, ...prev]);
-      setSelectedId(res.giveaway.id);
-      setNotice(`Giveaway "${res.giveaway.prize}" created!`);
+      setGiveaways((prev) =>
+        [res.giveaway, ...prev].sort((a, b) => Date.parse(a.drawAt || 0) - Date.parse(b.drawAt || 0)),
+      );
+      setSelectedId((prev) => prev || res.giveaway.id);
+      setNotice(`Giveaway "${res.giveaway.prize}" added to the giveaway queue!`);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -502,25 +482,23 @@ export default function GiveawaysPanel({ onNavigate, onRequireAuth }) {
       <div className="relife-card grid items-center gap-6 rounded-2xl border border-[#ff686e]/20 p-5 lg:grid-cols-[1fr_1.05fr] lg:p-7">
         <div className="flex flex-col items-center gap-4">
           <SpinWheelCanvas segments={liveWheelSegments} rotationDeg={rotation} spinning={spinning} />
-          <div className="flex flex-wrap justify-center gap-2.5">
-            {canManage && selected?.status === 'open' && selected.remainingPoolCount > 0 && (
+          {canManage && selected?.status === 'open' && (
+            <div className="flex flex-wrap justify-center gap-2.5">
               <button
                 type="button"
                 className="btn primary"
-                disabled={spinning || busyId === 'spin'}
+                disabled={spinning || busyId === 'spin' || selected.remainingPoolCount === 0}
                 onClick={spinOfficial}
               >
                 <RotateCw size={16} className={spinning ? 'animate-spin' : ''} />
                 {spinning
                   ? 'Spinning…'
-                  : `Spin & Pick Winner #${(selected.winners?.length || 0) + 1} of ${selected.winnerCount}`}
+                  : selected.remainingPoolCount === 0
+                    ? 'Waiting for participants…'
+                    : `Spin & Pick Winner #${(selected.winners?.length || 0) + 1} of ${selected.winnerCount}`}
               </button>
-            )}
-            <button type="button" className="btn" disabled={spinning} onClick={spinDemo}>
-              <Sparkles size={15} className="text-amber-300" />
-              {spinning ? 'Spinning…' : 'Test Spin Wheel'}
-            </button>
-          </div>
+            </div>
+          )}
         </div>
 
         <div className="space-y-4">
@@ -584,14 +562,84 @@ export default function GiveawaysPanel({ onNavigate, onRequireAuth }) {
                   </span>
                 )}
               </p>
+
+              {/* Participants currently on the wheel */}
+              <div className="space-y-1.5 border-t border-white/10 pt-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-zinc-200">
+                    On the Wheel ({liveWheelSegments.length})
+                  </span>
+                  {selected.minInvites > 0 && (
+                    <span className="text-cyan-300">
+                      Requires {selected.minInvites} {selected.minInvites === 1 ? 'invite' : 'invites'}
+                    </span>
+                  )}
+                </div>
+                {liveWheelSegments.length === 0 ? (
+                  <p className="muted text-xs">
+                    No participants yet — joined members’ names automatically appear on the wheel!
+                  </p>
+                ) : (
+                  <div className="flex max-h-24 flex-wrap gap-1.5 overflow-auto">
+                    {liveWheelSegments.map((entry) => (
+                      <span
+                        key={entry.id}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] px-2.5 py-1 text-xs text-zinc-100"
+                      >
+                        <ProfileAvatar src={entry.avatar} name={entry.name} size="sm" />
+                        <span>{entry.name}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Direct Join button for the active wheel giveaway */}
+              {selected.status === 'open' && (
+                <div className="pt-1">
+                  {!viewer?.authenticated ? (
+                    <button type="button" className="btn primary w-full" onClick={onRequireAuth}>
+                      Sign in to Join Giveaway
+                    </button>
+                  ) : selected.joined ? (
+                    <div className="flex items-center justify-center gap-2 rounded-xl border border-emerald-400/25 bg-emerald-400/10 py-2.5 text-sm font-semibold text-emerald-300">
+                      <CheckCircle2 size={16} /> Joined — Your Name Is on the Wheel!
+                    </div>
+                  ) : (viewer?.inviteCount ?? 0) < selected.minInvites ? (
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" disabled className="btn flex-1 cursor-not-allowed opacity-60">
+                        Need {selected.minInvites - (viewer?.inviteCount ?? 0)} more{' '}
+                        {selected.minInvites - (viewer?.inviteCount ?? 0) === 1 ? 'invite' : 'invites'} to join
+                      </button>
+                      <button
+                        type="button"
+                        className="btn primary"
+                        onClick={() => onNavigate?.('/referrals')}
+                      >
+                        <UserPlus size={15} /> Get Invite Code
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn primary w-full"
+                      disabled={busyId === selected.id}
+                      onClick={() => joinGiveaway(selected.id)}
+                    >
+                      <Gift size={16} />
+                      {busyId === selected.id ? 'Joining…' : 'Join Giveaway'}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-2">
-              <h2 className="text-xl font-bold text-white">Ready for the Next Giveaway!</h2>
+              <h2 className="text-xl font-bold text-white">No Active Giveaway Yet</h2>
               <p className="text-sm text-zinc-400">
                 {canManage
-                  ? 'Click "+ Add Giveaway" above to create your first giveaway and let members spin for prizes.'
-                  : 'No active giveaways yet — try the Test Spin Wheel or invite friends while waiting for the next drop!'}
+                  ? 'Click "+ Add Giveaway" above to queue a giveaway. Only Staff and Owner can add and spin giveaways.'
+                  : 'Waiting for Staff to queue the next giveaway. Invite friends in Refer & Invite so you are ready!'}
               </p>
             </div>
           )}
@@ -606,7 +654,7 @@ export default function GiveawaysPanel({ onNavigate, onRequireAuth }) {
               </div>
               <div className="min-w-0 flex-1">
                 <div className="text-xs font-semibold uppercase tracking-wider text-amber-200">
-                  {winnerBanner.official ? 'Official Giveaway Winner!' : 'Demo Spin Result'}
+                  Giveaway Winner!
                 </div>
                 <div className="truncate text-base font-bold text-white">{winnerBanner.winner?.name}</div>
                 <div className="text-xs text-amber-100/80">Prize: {winnerBanner.prize}</div>
@@ -637,10 +685,10 @@ export default function GiveawaysPanel({ onNavigate, onRequireAuth }) {
         </div>
       </div>
 
-      {/* Active Giveaways List */}
+      {/* Giveaway Queue */}
       <div className="space-y-4">
         <h2 className="text-sm font-semibold text-white">
-          Active Giveaways <span className="muted">({openGiveaways.length})</span>
+          Giveaway Queue <span className="muted">({openGiveaways.length})</span>
         </h2>
 
         {!openGiveaways.length ? (
@@ -655,7 +703,7 @@ export default function GiveawaysPanel({ onNavigate, onRequireAuth }) {
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
-            {openGiveaways.map((g) => {
+            {openGiveaways.map((g, queueIdx) => {
               const missing = Math.max(0, g.minInvites - (viewer?.inviteCount ?? 0));
               const isSelected = selected?.id === g.id;
               return (
@@ -669,6 +717,9 @@ export default function GiveawaysPanel({ onNavigate, onRequireAuth }) {
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
+                        <span className="mb-1 inline-block rounded-md bg-white/[0.06] px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-zinc-300">
+                          {queueIdx === 0 ? 'Next Draw · #1 in Queue' : `Queued #${queueIdx + 1}`}
+                        </span>
                         <h3 className="text-lg font-bold text-white">{g.prize}</h3>
                         <p className="muted text-xs">Hosted by {g.createdBy?.name || 'Staff'}</p>
                       </div>
@@ -875,7 +926,23 @@ export default function GiveawaysPanel({ onNavigate, onRequireAuth }) {
               </label>
 
               <label className="block space-y-1.5 text-sm">
-                <span>Required Invites</span>
+                <span>Schedule Date & Time *</span>
+                <input
+                  className="field"
+                  type="datetime-local"
+                  required
+                  value={form.drawAt}
+                  onChange={(e) => setForm((p) => ({ ...p, drawAt: e.target.value }))}
+                />
+              </label>
+            </div>
+
+            <div className="relife-subcard space-y-2 rounded-xl border border-cyan-400/20 p-3.5">
+              <div className="text-xs font-semibold uppercase tracking-wider text-cyan-300">
+                Requirements to Join
+              </div>
+              <label className="block space-y-1.5 text-sm">
+                <span>Minimum Invites Required (0 = open to everyone)</span>
                 <input
                   className="field"
                   type="number"
@@ -886,17 +953,6 @@ export default function GiveawaysPanel({ onNavigate, onRequireAuth }) {
                 />
               </label>
             </div>
-
-            <label className="block space-y-1.5 text-sm">
-              <span>Schedule Date & Time *</span>
-              <input
-                className="field"
-                type="datetime-local"
-                required
-                value={form.drawAt}
-                onChange={(e) => setForm((p) => ({ ...p, drawAt: e.target.value }))}
-              />
-            </label>
 
             <label className="block space-y-1.5 text-sm">
               <span>
