@@ -4,6 +4,8 @@ import {
   appendKeyToIndex,
   appendOrderToIndex,
   appendOrderToUser,
+  enqueueBotEvent,
+  getAccountById,
   getAllOrders,
   getGlobalConfig,
   getLicenseStore,
@@ -279,6 +281,20 @@ export async function handleOrders(req, store) {
             resolved: true,
           },
         });
+        let buyerDiscordId = String(order.discordId || '').replace(/\D/g, '');
+        if (!buyerDiscordId && order.accountId) {
+          const acc = await getAccountById(store, order.accountId);
+          buyerDiscordId = String(acc?.discordId || '').replace(/\D/g, '');
+        }
+        if (buyerDiscordId.length >= 15) {
+          await enqueueBotEvent(store, {
+            type: 'order_rejected',
+            discordId: buyerDiscordId,
+            orderId,
+            productName: order.productName,
+            ownerMessage: order.ownerMessage,
+          });
+        }
         return json({ ok: true, order: sanitizeOrderForReview(session, order) });
       }
 
@@ -397,6 +413,23 @@ export async function handleOrders(req, store) {
           resolved: true,
         },
       });
+      let buyerDiscordId = String(order.discordId || '').replace(/\D/g, '');
+      if (!buyerDiscordId && order.accountId) {
+        const acc = await getAccountById(store, order.accountId);
+        buyerDiscordId = String(acc?.discordId || '').replace(/\D/g, '');
+      }
+      if (buyerDiscordId.length >= 15) {
+        await enqueueBotEvent(store, {
+          type: 'order_approved',
+          discordId: buyerDiscordId,
+          orderId,
+          productName: order.productName,
+          ownerMessage: order.ownerMessage,
+          includeRelifeSub: includeSub,
+          generatedKeys,
+          highlights: finalHighlights,
+        });
+      }
 
       return json({
         ok: true,

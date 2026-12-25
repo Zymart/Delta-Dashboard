@@ -4,6 +4,7 @@ import authAccount from '../netlify/functions/auth-account.mjs';
 import authCallback from '../netlify/functions/auth-callback.mjs';
 import authDiscord from '../netlify/functions/auth-discord.mjs';
 import authLogout from '../netlify/functions/auth-logout.mjs';
+import botBridge from '../netlify/functions/bot-bridge.mjs';
 import clientEvents from '../netlify/functions/client-events.mjs';
 import deals from '../netlify/functions/deals.mjs';
 import config from '../netlify/functions/config.mjs';
@@ -21,6 +22,7 @@ const ROUTES = {
   'auth-callback': authCallback,
   'auth-discord': authDiscord,
   'auth-logout': authLogout,
+  'bot-bridge': botBridge,
   'client-events': clientEvents,
   config,
   deals,

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Rocket, Trash2 } from 'lucide-react';
 import {
   Field,
@@ -179,25 +179,40 @@ export function SiteSettings({ data, post }) {
 
 export function AppUpdates({ data, post }) {
   const c = data.config || {};
-  const github = data.githubLatestVersion;
+  const github = data.githubLatestVersion || '';
+  const githubNotes = data.githubLatestNotes || '';
   const [version, setVersion] = useState(
     data.hasNewerGithubVersion ? github : c.latestAppVersion || github || '',
   );
+  const [notes, setNotes] = useState(
+    (data.hasNewerGithubVersion && githubNotes) ? githubNotes : c.updateNotes || githubNotes || '',
+  );
   const devices = data.keys.filter((k) => k.hwidBound && k.telemetry);
+
+  useEffect(() => {
+    if (data.hasNewerGithubVersion && github) {
+      setVersion(github);
+      if (githubNotes) setNotes(githubNotes);
+    } else if (!notes && githubNotes) {
+      setNotes(githubNotes);
+    }
+  }, [github, githubNotes, data.hasNewerGithubVersion]);
 
   function save(e) {
     e.preventDefault();
     const push = e.nativeEvent.submitter?.value === 'push';
-    if (push && !window.confirm('Push this update to every connected device?')) return;
+    if (push && !window.confirm('Push this update to every connected device and post release notes to Discord?')) return;
     const fields = new FormData(e.currentTarget);
     post(
       {
         action: push ? 'pushUpdateAll' : 'updateConfig',
         ...Object.fromEntries(fields),
+        latestAppVersion: version.trim(),
+        updateNotes: notes.trim(),
         forceUpdate: fields.has('forceUpdate'),
         announcement: c.announcement || '',
       },
-      push ? 'Update sent.' : 'Release saved.',
+      push ? 'Update sent to devices & Discord!' : 'Release saved.',
     );
   }
 
@@ -224,9 +239,16 @@ export function AppUpdates({ data, post }) {
             defaultValue={c.minAppVersion}
           />
         </div>
-        {github && version !== github && (
-          <button className={secondary} type="button" onClick={() => setVersion(github)}>
-            Use GitHub v{github}
+        {(github && (version !== github || (githubNotes && notes.trim() !== githubNotes.trim()))) && (
+          <button
+            className={secondary}
+            type="button"
+            onClick={() => {
+              setVersion(github);
+              if (githubNotes) setNotes(githubNotes);
+            }}
+          >
+            Load GitHub v{github} + Release Notes
           </button>
         )}
         <Field label="APK download URL" type="url" name="clonerApkUrl" defaultValue={c.clonerApkUrl} />
@@ -236,10 +258,20 @@ export function AppUpdates({ data, post }) {
           name="deltaDriveUrl"
           defaultValue={c.deltaDriveUrl}
         />
-        <Field label="Release notes">
-          <textarea className={field} name="updateNotes" rows={3} defaultValue={c.updateNotes} />
+        <Field label="Release notes (auto-detected from GitHub RELEASE_NOTES.md)">
+          <textarea
+            className={field}
+            name="updateNotes"
+            rows={6}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+          />
         </Field>
         <Toggle name="forceUpdate" label="Require update" defaultChecked={c.forceUpdate} />
+        <p className={muted}>
+          Pushing notifies all ReLife apps and tells the ReLife Bot to post release notes in Discord channel{' '}
+          <code>1585655471732293733</code>.
+        </p>
         <div className={row + ' admin-actions'}>
           <button className={secondary}>Save only</button>
           <button className={primary} value="push">

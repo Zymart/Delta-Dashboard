@@ -1,4 +1,10 @@
-import { getKeysForUser, getLicenseStore, saveAccount } from './lib/store.mjs';
+import {
+  enqueueBotEvent,
+  getKeysForUser,
+  getLicenseStore,
+  resolveOwnerDiscordIdForKey,
+  saveAccount,
+} from './lib/store.mjs';
 import { sanitizeKeyForClient } from './lib/license-core.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
 
@@ -115,11 +121,25 @@ export async function handleEvents(req, store) {
           Date.now() - new Date(n.createdAt).getTime() < 120_000
       );
       if (recentOpen) {
+        const gainedUrl = Boolean(safeUrl && !recentOpen.keyUrl);
         if (safeUrl) {
           recentOpen.keyUrl = safeUrl;
           recentOpen.message = `${deviceLabel} requested a Delta key. Key Link: ${safeUrl}`;
         }
         await store.setJson(`keys/${key}`, rec);
+        if (gainedUrl) {
+          const targetDiscordId = await resolveOwnerDiscordIdForKey(store, rec);
+          if (targetDiscordId) {
+            await enqueueBotEvent(store, {
+              type: 'delta_key_needed',
+              discordId: targetDiscordId,
+              licenseKey: rec.key,
+              deviceLabel,
+              cloneLabel,
+              keyUrl: safeUrl,
+            });
+          }
+        }
         return json({ ok: true, deduped: true });
       }
 
@@ -138,6 +158,17 @@ export async function handleEvents(req, store) {
       });
       rec.notifications = list.slice(0, MAX_NOTIFICATIONS);
       await store.setJson(`keys/${key}`, rec);
+      const targetDiscordId = await resolveOwnerDiscordIdForKey(store, rec);
+      if (targetDiscordId) {
+        await enqueueBotEvent(store, {
+          type: 'delta_key_needed',
+          discordId: targetDiscordId,
+          licenseKey: rec.key,
+          deviceLabel,
+          cloneLabel,
+          keyUrl: safeUrl,
+        });
+      }
       return json({ ok: true });
     }
 
@@ -164,6 +195,15 @@ export async function handleEvents(req, store) {
       });
       rec.notifications = list.slice(0, MAX_NOTIFICATIONS);
       await store.setJson(`keys/${key}`, rec);
+      const targetDiscordId = await resolveOwnerDiscordIdForKey(store, rec);
+      if (targetDiscordId) {
+        await enqueueBotEvent(store, {
+          type: 'delta_key_applied',
+          discordId: targetDiscordId,
+          licenseKey: rec.key,
+          deviceLabel: rec.hwidBinding?.deviceLabel || '',
+        });
+      }
       return json({ ok: true });
     }
   }

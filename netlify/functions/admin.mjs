@@ -1,7 +1,9 @@
 import { generateLicenseKey, safeEqualHex, sha256Hex } from './lib/crypto.mjs';
 import {
   appendKeyToIndex,
+  enqueueBotEvent,
   fetchGithubLatestAppVersion,
+  fetchGithubLatestReleaseNotes,
   getAccountByDiscordId,
   getAccountById,
   getAllAccounts,
@@ -109,10 +111,11 @@ export async function handleAdmin(req, store) {
   if (req.method === 'GET') {
     const url = new URL(req.url);
     const forceRefresh = url.searchParams.get('refresh') === '1';
-    const [records, config, githubLatestVersion, accounts, orders, staff, permissions, sellers] = await Promise.all([
+    const [records, config, githubLatestVersion, githubLatestNotes, accounts, orders, staff, permissions, sellers] = await Promise.all([
       can('keys') ? getAllKeyRecords(store) : [],
       getGlobalConfig(store),
       auth.isOwner ? fetchGithubLatestAppVersion(forceRefresh) : '',
+      auth.isOwner ? fetchGithubLatestReleaseNotes(forceRefresh) : '',
       can('members') ? getAllAccounts(store) : [],
       can('orders') ? getAllOrders(store) : [],
       can('members') ? store.listJson('staff/') : [],
@@ -151,6 +154,7 @@ export async function handleAdmin(req, store) {
       stats,
       rootOwnerIds: auth.isOwner ? Array.from(getOwnerDiscordIds()) : [],
       githubLatestVersion,
+      githubLatestNotes,
       hasNewerGithubVersion,
     });
   }
@@ -422,10 +426,17 @@ export async function handleAdmin(req, store) {
 
     if (action === 'updateConfig' || action === 'pushUpdateAll') {
       let requestedVer = typeof body.latestAppVersion === 'string' ? body.latestAppVersion.trim() : undefined;
+      let requestedNotes = typeof body.updateNotes === 'string' ? body.updateNotes.trim() : undefined;
       if (action === 'pushUpdateAll') {
-        const ghVer = await fetchGithubLatestAppVersion();
+        const [ghVer, ghNotes] = await Promise.all([
+          fetchGithubLatestAppVersion(true),
+          fetchGithubLatestReleaseNotes(true),
+        ]);
         if (ghVer && (!requestedVer || compareSemver(ghVer, requestedVer) > 0)) {
           requestedVer = ghVer;
+        }
+        if (ghNotes && !requestedNotes) {
+          requestedNotes = ghNotes;
         }
       }
       const next = await saveGlobalConfig(store, {
@@ -434,10 +445,20 @@ export async function handleAdmin(req, store) {
         announcement: typeof body.announcement === 'string' ? body.announcement.trim() : undefined,
         latestAppVersion: requestedVer,
         minAppVersion: typeof body.minAppVersion === 'string' ? body.minAppVersion.trim() : undefined,
-        updateNotes: typeof body.updateNotes === 'string' ? body.updateNotes.trim() : undefined,
+        updateNotes: requestedNotes,
         forceUpdate: typeof body.forceUpdate === 'boolean' ? body.forceUpdate : undefined,
         bumpEpoch: action === 'pushUpdateAll' || body.bumpEpoch === true,
       });
+      if (action === 'pushUpdateAll') {
+        await enqueueBotEvent(store, {
+          type: 'release_announcement',
+          channelId: '1585655471732293733',
+          version: next.latestAppVersion,
+          notes: next.updateNotes,
+          forceUpdate: Boolean(next.forceUpdate),
+          updateEpoch: Number(next.updateEpoch || 0),
+        });
+      }
       return json({ ok: true, config: next });
     }
 

@@ -451,6 +451,7 @@ export async function appendKeyToIndex(store, key) {
 }
 
 let _ghVerCache = { value: '', fetchedAt: 0 };
+let _ghNotesCache = { value: '', fetchedAt: 0 };
 
 export async function fetchGithubLatestAppVersion(force = false) {
   const now = Date.now();
@@ -474,6 +475,79 @@ export async function fetchGithubLatestAppVersion(force = false) {
     // ignore transient network errors
   }
   return _ghVerCache.value || '';
+}
+
+export async function fetchGithubLatestReleaseNotes(force = false) {
+  const now = Date.now();
+  if (!force && _ghNotesCache.value && now - _ghNotesCache.fetchedAt < 20_000) {
+    return _ghNotesCache.value;
+  }
+  try {
+    const res = await fetch(
+      `https://raw.githubusercontent.com/Zymart/Rejoiner-App/main/RELEASE_NOTES.md?t=${now}`,
+      { headers: { 'user-agent': 'ReLife-Dashboard', 'cache-control': 'no-cache' } }
+    );
+    if (res.ok) {
+      const txt = (await res.text()).replace(/\r\n/g, '\n').trim();
+      if (txt) {
+        _ghNotesCache = { value: txt.slice(0, 3800), fetchedAt: now };
+        return _ghNotesCache.value;
+      }
+    }
+  } catch {
+    // ignore transient network errors
+  }
+  return _ghNotesCache.value || '';
+}
+
+const BOT_OUTBOX_PREFIX = 'bot/outbox/';
+
+export async function enqueueBotEvent(store, event) {
+  if (!store || !event || typeof event !== 'object') return null;
+  const id = `be_${Date.now()}_${randomCode(6)}`;
+  const record = {
+    id,
+    createdAt: new Date().toISOString(),
+    ...event,
+  };
+  try {
+    await store.setJson(`${BOT_OUTBOX_PREFIX}${id}`, record);
+  } catch {
+    return null;
+  }
+  return record;
+}
+
+export async function listPendingBotEvents(store, limit = 30) {
+  const items = await store.listJson(BOT_OUTBOX_PREFIX);
+  return items
+    .filter((item) => item && item.id)
+    .sort((a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0))
+    .slice(0, Math.max(1, Math.min(100, limit)));
+}
+
+export async function ackBotEvents(store, ids) {
+  if (!Array.isArray(ids) || ids.length === 0) return 0;
+  let removed = 0;
+  for (const rawId of ids.slice(0, 100)) {
+    const id = String(rawId || '').trim();
+    if (!id || !/^be_[A-Za-z0-9_-]+$/.test(id)) continue;
+    await store.deleteKey(`${BOT_OUTBOX_PREFIX}${id}`);
+    removed++;
+  }
+  return removed;
+}
+
+export async function resolveOwnerDiscordIdForKey(store, rec) {
+  if (!rec) return '';
+  const direct = String(rec.ownerDiscordId || '').replace(/\D/g, '');
+  if (direct.length >= 15) return direct;
+  if (rec.ownerAccountId) {
+    const acc = await getAccountById(store, rec.ownerAccountId);
+    const linked = String(acc?.discordId || '').replace(/\D/g, '');
+    if (linked.length >= 15) return linked;
+  }
+  return '';
 }
 
 export async function getGlobalConfig(store) {
