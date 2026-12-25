@@ -918,8 +918,8 @@ function Transaction({ id, onSelect, refresh }) {
 
   const buttons = (deal?.actions || []).filter((a) => {
     if (!actions[a]) return false;
-    // Never show Leave vouch before Done Transaction (status === 'completed')!
-    if (a === 'vouch' && deal.status !== 'completed') return false;
+    // Never show Leave vouch before Done Transaction is confirmed by the assigned midman (or seller on direct deals)!
+    if (a === 'vouch' && (deal.status !== 'completed' || !deal.doneConfirmed)) return false;
     return true;
   });
   return (
@@ -984,10 +984,11 @@ function Transaction({ id, onSelect, refresh }) {
                     : 'In progress. Vouches unlock after the seller clicks Done Transaction.'}
                 </p>
               )}
-              {deal.status === 'completed' && (
+              {deal.status === 'completed' && deal.doneConfirmed && (
                 <div className="mt-4 space-y-2 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">
                   <p className="flex items-center gap-1.5 font-semibold text-emerald-300">
                     <CheckCircle2 size={14} /> Done Transaction confirmed
+                    {deal.doneClickedBy ? ` by ${deal.doneClickedBy}` : ''}
                   </p>
                   <p className="font-semibold">Required vouches before closing:</p>
                   <p>

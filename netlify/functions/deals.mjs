@@ -191,8 +191,11 @@ function allowed(deal, role) {
       return moderator ? ['complete'] : [];
     case 'completed': {
       const list = ['message'];
-      if (role === 'buyer' && !deal.buyerVouched) list.push('vouch');
-      if (role === 'seller' && !deal.sellerVouched) list.push('vouch');
+      const doneConfirmed = !deal.mediated || (Boolean(deal.midman?.id) && deal.doneConfirmed !== false);
+      if (doneConfirmed) {
+        if (role === 'buyer' && !deal.buyerVouched) list.push('vouch');
+        if (role === 'seller' && !deal.sellerVouched) list.push('vouch');
+      }
       if (role === 'midman' || role === 'owner') list.push('cancel');
       return list;
     }
@@ -228,6 +231,11 @@ function present(deal, actor, detail = false, profileMap = null, shopMap = null)
     midmanId: deal.midman?.id || '',
     ...(midmanProf?.avatar ? { midmanAvatar: midmanProf.avatar } : {}),
     mediated: Boolean(deal.mediated),
+    doneConfirmed: Boolean(
+      ['completed', 'vouched', 'closed'].includes(status) &&
+        (!deal.mediated || (Boolean(deal.midman?.id) && deal.doneConfirmed !== false)),
+    ),
+    doneClickedBy: deal.doneClickedBy?.name || (status === 'completed' ? deal.midman?.name || '' : ''),
     paymentMethodLabel: deal.payment?.label || '',
     buyerVouched: Boolean(deal.buyerVouched),
     sellerVouched: Boolean(deal.sellerVouched),
@@ -405,12 +413,18 @@ async function update(store, deal, changes) {
 
 // The settling state blocks cancellation. The sale ID is written with the stock change,
 // so retrying after an interrupted request can finish without deducting twice.
-async function complete(store, deal) {
+async function complete(store, deal, actor, role) {
   const key = POST + deal.postId;
+  const donePatch = {
+    status: 'completed',
+    doneConfirmed: true,
+    doneClickedAt: now(),
+    doneClickedBy: { id: actor.id, name: actor.name, role },
+  };
   const pending = deal.status === 'settling' ? deal : await update(store, deal, { status: 'settling' });
   for (let i = 0; i < 4; i++) {
     const post = await store.getJson(key);
-    if (post?.sales?.includes(deal.id)) return update(store, pending, { status: 'completed' });
+    if (post?.sales?.includes(deal.id)) return update(store, pending, donePatch);
     if (!post || post.storeId !== deal.seller.id || post.stock < deal.quantity) {
       await update(store, pending, { status: 'active' });
       throw new DealError(
@@ -424,7 +438,7 @@ async function complete(store, deal) {
       sales: [...(post.sales || []), deal.id],
       updatedAt: new Date(Math.max(Date.now(), Date.parse(post.updatedAt) + 1)).toISOString(),
     };
-    if (await store.compareJson(key, post, next)) return update(store, pending, { status: 'completed' });
+    if (await store.compareJson(key, post, next)) return update(store, pending, donePatch);
   }
   throw new DealError('Stock is changing. Retry completion.', 409);
 }
@@ -458,7 +472,7 @@ async function change(store, actor, body, shopMap) {
         return closed;
       }
       case 'complete':
-        return complete(store, deal);
+        return complete(store, deal, actor, role);
       case 'vouch': {
         if (!deal.midman && body.midman) throw new DealError('No midman for this transaction.');
         const recipients =
