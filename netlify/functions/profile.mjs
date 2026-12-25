@@ -268,6 +268,7 @@ export async function handleProfile(req, store) {
         robloxUsername,
         activeHours,
         contactNote,
+        configured: true,
         updatedAt: new Date().toISOString(),
       };
       await store.setJson(PROFILE_PREFIX + id, record);

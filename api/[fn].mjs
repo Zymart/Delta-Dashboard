@@ -8,12 +8,14 @@ import botBridge from '../netlify/functions/bot-bridge.mjs';
 import clientEvents from '../netlify/functions/client-events.mjs';
 import deals from '../netlify/functions/deals.mjs';
 import config from '../netlify/functions/config.mjs';
+import giveaways from '../netlify/functions/giveaways.mjs';
 import marketplace from '../netlify/functions/marketplace.mjs';
 import me from '../netlify/functions/me.mjs';
 import orders from '../netlify/functions/orders.mjs';
 import ownerApp from '../netlify/functions/owner-app.mjs';
 import products from '../netlify/functions/products.mjs';
 import profile from '../netlify/functions/profile.mjs';
+import referrals from '../netlify/functions/referrals.mjs';
 import verifyKey from '../netlify/functions/verify-key.mjs';
 
 const ROUTES = {
@@ -27,12 +29,14 @@ const ROUTES = {
   'client-events': clientEvents,
   config,
   deals,
+  giveaways,
   marketplace,
   me,
   orders,
   'owner-app': ownerApp,
   products,
   profile,
+  referrals,
   'verify-key': verifyKey,
 };
 

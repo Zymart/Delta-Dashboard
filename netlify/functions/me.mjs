@@ -10,6 +10,7 @@ import { json, resolveVerifiedSession } from './lib/http.mjs';
 import { isMailerConfigured } from './lib/mailer.mjs';
 import { getAccess, isVerifiedSeller, publicConfig } from './lib/roles.mjs';
 import { storeIdFor } from './lib/identity.mjs';
+import { ensureUserReferral } from './referrals.mjs';
 
 export default (req) => handleMe(req, getLicenseStore());
 
@@ -145,17 +146,25 @@ export async function handleMe(req, store) {
   const sanitizedKeys = rawKeys.map(sanitizeKeyForClient);
   const primaryKey = sanitizedKeys[0] || null;
   const myStoreId = storeIdFor(session);
-  const [access, verified, customProfile] = await Promise.all([
+  const ready = session.isOwner || (session.emailVerified && session.discordConnected);
+  const [access, verified, customProfile, referral] = await Promise.all([
     getAccess(store, session),
     isVerifiedSeller(store, myStoreId),
     myStoreId ? store.getJson(`profiles/${myStoreId}`) : null,
+    ready && myStoreId ? ensureUserReferral(store, myStoreId) : null,
   ]);
+  const profileConfigured = Boolean(customProfile?.configured || customProfile?.updatedAt);
+  const discoveryAnswered = Boolean(referral?.onboardingDone || referral?.discoverySource);
 
   return json({
     authenticated: true,
     emailVerified: session.emailVerified,
     discordConnected: session.discordConnected,
     onboardingComplete: session.emailVerified && session.discordConnected,
+    profileConfigured,
+    discoveryAnswered,
+    inviteCode: referral?.code || '',
+    inviteCount: Array.isArray(referral?.invitees) ? referral.invitees.length : 0,
     oauthConfigured,
     mailerConfigured,
     ...access,
@@ -171,6 +180,8 @@ export async function handleMe(req, store) {
       avatar: session.avatar,
       customAvatar: customProfile?.avatar || '',
       webhookUrl: session.account?.webhookUrl || primaryKey?.webhookUrl || '',
+      inviteCode: referral?.code || '',
+      inviteCount: Array.isArray(referral?.invitees) ? referral.invitees.length : 0,
     },
     keys: sanitizedKeys,
     license: primaryKey,

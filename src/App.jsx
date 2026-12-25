@@ -4,6 +4,7 @@ import {
   Bell,
   ChevronRight,
   Download,
+  Gift,
   KeyRound,
   LogOut,
   Menu,
@@ -16,6 +17,7 @@ import {
   Shield,
   ShoppingBag,
   Store,
+  UserPlus,
   UserRound,
   Users,
   X,
@@ -26,8 +28,11 @@ import ProductsView from './components/ProductsView.jsx';
 import OrdersPanel from './components/OrdersPanel.jsx';
 import NotificationsPanel from './components/NotificationsPanel.jsx';
 import AuthPanel from './components/AuthPanel.jsx';
+import GiveawaysPanel from './components/GiveawaysPanel.jsx';
 import Marketplace from './components/Marketplace.jsx';
+import OnboardingGate from './components/OnboardingGate.jsx';
 import ProfilePanel from './components/ProfilePanel.jsx';
+import ReferralsPanel from './components/ReferralsPanel.jsx';
 import Keys from './components/Keys.jsx';
 import Transactions from './components/Transactions.jsx';
 import Vouches from './components/Vouches.jsx';
@@ -38,9 +43,11 @@ import './mobile.css';
 
 const pages = {
   '/products': ['Store & Market', ShoppingBag, 'Explore'],
+  '/giveaways': ['Giveaways', Gift, 'Explore'],
   '/vouches': ['Vouches', Star, 'Explore'],
   '/midman-vouches': ['Midman vouches', ShieldCheck, 'Explore'],
   '/profile': ['Profile', UserRound, 'Account'],
+  '/referrals': ['Refer & Invite', UserPlus, 'Account'],
   '/my-store': ['My store', Store, 'Account'],
   '/transactions': ['Transactions', MessagesSquare, 'Account'],
   '/orders': ['My orders', ReceiptText, 'Account'],
@@ -140,6 +147,9 @@ export default function App() {
   );
   const openDeal = (id) => navigate('/transactions' + (id ? '?id=' + encodeURIComponent(id) : ''));
   const setup = authenticated && !ready && path !== '/reset-password';
+  const needsProfile = Boolean(ready && !state?.profileConfigured);
+  const needsDiscovery = Boolean(ready && !isOwner && !state?.discoveryAnswered);
+  const needsOnboarding = (needsProfile || needsDiscovery) && path !== '/reset-password';
   const allowProducts =
     isOwner ||
     permissions.some(
@@ -169,14 +179,29 @@ export default function App() {
   };
   const login = () => navigate('/login?next=' + encodeURIComponent(path));
   const returnTo = new URLSearchParams(location.search).get('next');
-  const showTabs = !setup && !authModes[path] && !(path === '/transactions' && dealId);
+  const showTabs = !setup && !needsOnboarding && !authModes[path] && !(path === '/transactions' && dealId);
   const tabRoutes = ready
-    ? ['/products', '/my-store', '/transactions', '/profile']
-    : ['/products', '/vouches', '/midman-vouches'];
-  const tabLabels = { '/products': 'Store', '/transactions': 'Deals', '/midman-vouches': 'Midman' };
+    ? ['/products', '/giveaways', '/transactions', '/referrals']
+    : ['/products', '/giveaways', '/vouches'];
+  const tabLabels = {
+    '/products': 'Store',
+    '/transactions': 'Deals',
+    '/referrals': 'Invite',
+    '/midman-vouches': 'Midman',
+  };
 
   useEffect(() => {
-    const authError = new URLSearchParams(location.search).get('auth_error');
+    const params = new URLSearchParams(location.search);
+    const refParam = (params.get('ref') || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    if (refParam) {
+      try {
+        localStorage.setItem('relife_pending_ref', refParam);
+      } catch {}
+      params.delete('ref');
+      const qs = params.toString();
+      history.replaceState({}, '', location.pathname + (qs ? '?' + qs : ''));
+    }
+    const authError = params.get('auth_error');
     if (authError) {
       setError(
         authError === 'register_first'
@@ -252,7 +277,7 @@ export default function App() {
             </button>
           )}
         </div>
-        {!setup && (
+        {!setup && !needsOnboarding && (
           <nav aria-label="Dashboard">
             {['Explore', 'Account', 'Administration'].map((group) => {
               const items = Object.entries(pages).filter(
@@ -333,6 +358,16 @@ export default function App() {
           onLogout={logout}
         />
       );
+    if (needsOnboarding && !authModes[path])
+      return (
+        <OnboardingGate
+          user={user}
+          needsProfile={needsProfile}
+          needsDiscovery={needsDiscovery}
+          onCompleted={loadSession}
+          onLogout={logout}
+        />
+      );
     if (!canAccess(path))
       return (
         <section className="empty">
@@ -346,6 +381,10 @@ export default function App() {
         </section>
       );
     switch (path) {
+      case '/giveaways':
+        return <GiveawaysPanel onNavigate={navigate} onRequireAuth={login} />;
+      case '/referrals':
+        return <ReferralsPanel onNavigate={navigate} onSessionRefresh={loadSession} />;
       case '/vouches':
       case '/midman-vouches':
         return <Vouches key={path} midman={path === '/midman-vouches'} />;
