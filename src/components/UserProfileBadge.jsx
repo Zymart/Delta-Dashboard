@@ -127,7 +127,7 @@ export function UserBackgroundModal({ profileId, title = 'User background', clos
 
   return (
     <Dialog title={title} close={close} wide>
-      <div className="editor space-y-5">
+      <div className="editor space-y-5 text-left">
         {loading && !profile ? (
           <p role="status" className="muted py-8 text-center text-sm">
             Loading profile…
@@ -136,7 +136,7 @@ export function UserBackgroundModal({ profileId, title = 'User background', clos
           <p className="muted py-8 text-center text-sm">Profile details are unavailable.</p>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4 text-left">
               <ProfileAvatar src={profile.avatar} name={profile.nickname} size="lg" />
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -176,32 +176,44 @@ export function UserBackgroundModal({ profileId, title = 'User background', clos
               </div>
             </div>
 
-            {(profile.bio || profile.robloxUsername || profile.activeHours || profile.contactNote) && (
-              <div className="relife-subcard space-y-2.5 rounded-xl p-4 text-sm">
-                {profile.bio && (
-                  <p className="whitespace-pre-wrap leading-relaxed text-zinc-200">{profile.bio}</p>
+            {(profile.robloxUsername || profile.activeHours) && (
+              <div className="flex flex-wrap gap-2 text-left text-xs">
+                {profile.robloxUsername && (
+                  <span className="relife-subcard inline-flex items-center gap-2 rounded-xl px-3 py-2 text-zinc-300">
+                    <Gamepad2 size={14} className="shrink-0 text-cyan-300" />
+                    <span className="muted">Roblox:</span>
+                    <b className="text-white">{profile.robloxUsername}</b>
+                  </span>
                 )}
-                <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-zinc-300">
-                  {profile.robloxUsername && (
-                    <span className="inline-flex items-center gap-1.5">
-                      <Gamepad2 size={13} className="text-cyan-300" />
-                      Roblox: <b className="text-white">{profile.robloxUsername}</b>
-                    </span>
-                  )}
-                  {profile.activeHours && (
-                    <span className="inline-flex items-center gap-1.5">
-                      <Clock size={13} className="text-emerald-300" />
-                      Active: <b className="text-white">{profile.activeHours}</b>
-                    </span>
-                  )}
-                  {profile.contactNote && (
-                    <span className="inline-flex items-center gap-1.5">
-                      <Info size={13} className="text-amber-300" />
-                      {profile.contactNote}
-                    </span>
-                  )}
-                </div>
+                {profile.activeHours && (
+                  <span className="relife-subcard inline-flex items-center gap-2 rounded-xl px-3 py-2 text-zinc-300">
+                    <Clock size={14} className="shrink-0 text-emerald-300" />
+                    <span className="muted">Active:</span>
+                    <b className="text-white">{profile.activeHours}</b>
+                  </span>
+                )}
               </div>
+            )}
+
+            {profile.bio && (
+              <section className="relife-subcard space-y-2 rounded-xl p-4 text-left">
+                <h4 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">About</h4>
+                <p className="whitespace-pre-wrap text-left text-sm leading-relaxed text-zinc-200">
+                  {profile.bio}
+                </p>
+              </section>
+            )}
+
+            {profile.contactNote && (
+              <section className="relife-subcard space-y-2 rounded-xl p-4 text-left">
+                <h4 className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                  <Info size={13} />
+                  Services & Info
+                </h4>
+                <p className="whitespace-pre-wrap text-left text-sm leading-relaxed text-zinc-200">
+                  {profile.contactNote}
+                </p>
+              </section>
             )}
 
             <div className="space-y-3">

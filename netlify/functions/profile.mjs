@@ -240,7 +240,7 @@ export async function handleProfile(req, store) {
       const bio = cleanText(body.bio, 500);
       const robloxUsername = cleanText(body.robloxUsername, 40);
       const activeHours = cleanText(body.activeHours, 80);
-      const contactNote = cleanText(body.contactNote, 200);
+      const contactNote = cleanText(body.contactNote, 600);
 
       let avatar = existing.avatar || '';
       let oldAvatarToDelete = '';

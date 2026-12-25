@@ -11,7 +11,7 @@ export default function Dialog({ title, close, children, wide = false, busy = fa
   return (
     <dialog
       ref={ref}
-      className={'modal' + (wide ? ' wide' : '')}
+      className={'modal text-left' + (wide ? ' wide' : '')}
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault();

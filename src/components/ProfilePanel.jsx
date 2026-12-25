@@ -219,12 +219,13 @@ export default function ProfilePanel({ onProfileUpdated }) {
 
           <label className="block space-y-1.5 text-sm">
             <span className="inline-flex items-center gap-1.5">
-              <Info size={14} className="text-amber-300" /> Extra info to show users <span className="muted">(optional)</span>
+              <Info size={14} className="text-amber-300" /> Services & extra info <span className="muted">(optional)</span>
             </span>
-            <input
+            <textarea
               className="field"
-              maxLength={200}
-              placeholder="e.g. Fast pilot delivery, accepts GCash & Maya"
+              rows={3}
+              maxLength={600}
+              placeholder="e.g. Anime Adventures Pilot — 7 Days ₱100 · 14 Days ₱180 · Fast response"
               value={form.contactNote}
               onChange={(e) => setForm((prev) => ({ ...prev, contactNote: e.target.value }))}
             />
