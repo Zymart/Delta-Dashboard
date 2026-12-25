@@ -1,4 +1,4 @@
-import { parseCookies, verifySession } from './crypto.mjs';
+import { parseCookies, sha256Hex, verifySession } from './crypto.mjs';
 import {
   getAccountById,
   getEffectiveOwnerDiscordIds,
@@ -27,6 +27,31 @@ export function getOrigin(req) {
 
 export function isHttpsRequest(req) {
   return getOrigin(req).startsWith('https://');
+}
+
+export function getClientIp(req) {
+  if (!req?.headers) return '';
+  const candidates = [
+    req.headers.get('x-vercel-forwarded-for'),
+    req.headers.get('x-nf-client-connection-ip'),
+    req.headers.get('cf-connecting-ip'),
+    req.headers.get('x-real-ip'),
+    req.headers.get('x-forwarded-for'),
+  ];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const first = String(raw).split(',')[0].trim();
+    if (!first) continue;
+    const cleaned = first.replace(/^::ffff:/i, '').toLowerCase();
+    if (cleaned && cleaned !== 'unknown') return cleaned;
+  }
+  return '';
+}
+
+export function getClientIpHash(req) {
+  const ip = getClientIp(req);
+  if (!ip) return '';
+  return sha256Hex(`relife-ip-v1:${getSessionSecret()}:${ip}`);
 }
 
 export function readSessionFromRequest(req) {

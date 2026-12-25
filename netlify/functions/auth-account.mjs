@@ -19,7 +19,7 @@ import {
   getSessionSecret,
   saveAccount,
 } from './lib/store.mjs';
-import { getOrigin, isHttpsRequest, json, resolveVerifiedSession } from './lib/http.mjs';
+import { getClientIpHash, getOrigin, isHttpsRequest, json, resolveVerifiedSession } from './lib/http.mjs';
 import { sendEmail } from './lib/mailer.mjs';
 
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -134,8 +134,26 @@ export async function handleAccount(req, store) {
       return json({ error: 'An account with this email already exists. Please log in.' }, 409);
     }
 
-    const code = generateSixDigitCode();
+    const clientIpHash = getClientIpHash(req);
     const accountId = existing?.id || `acc_${crypto.randomBytes(8).toString('hex')}`;
+    if (clientIpHash) {
+      const ipKey = `ip_accounts/${clientIpHash}`;
+      const existingIp = await store.getJson(ipKey);
+      if (existingIp?.accountId && existingIp.accountId !== accountId) {
+        const ownerAcc = await getAccountById(store, existingIp.accountId);
+        if (ownerAcc) {
+          return json(
+            {
+              error:
+                'Only 1 account per IP address is allowed. Multiple accounts from the same network are blocked to keep giveaways fair.',
+            },
+            403,
+          );
+        }
+      }
+    }
+
+    const code = generateSixDigitCode();
     const account = {
       id: accountId,
       email,
@@ -153,12 +171,38 @@ export async function handleAccount(req, store) {
       keyIds: Array.isArray(existing?.keyIds) ? existing.keyIds : [],
       notifications: Array.isArray(existing?.notifications) ? existing.notifications : [],
       webhookUrl: existing?.webhookUrl || '',
+      registeredIpHash: existing?.registeredIpHash || clientIpHash || '',
+      lastLoginIpHash: clientIpHash || existing?.lastLoginIpHash || '',
       failedLogins: 0,
       lockedUntil: 0,
       tokenVersion: Number(existing?.tokenVersion || 1),
       createdAt: existing?.createdAt || nowIso,
       updatedAt: nowIso,
     };
+
+    if (clientIpHash) {
+      const ipKey = `ip_accounts/${clientIpHash}`;
+      const locked = await store.compareJson(ipKey, null, {
+        accountId,
+        createdAt: nowIso,
+      });
+      if (!locked) {
+        const currentIp = await store.getJson(ipKey);
+        if (currentIp?.accountId && currentIp.accountId !== accountId) {
+          const ownerAcc = await getAccountById(store, currentIp.accountId);
+          if (ownerAcc) {
+            return json(
+              {
+                error:
+                  'Only 1 account per IP address is allowed. Multiple accounts from the same network are blocked to keep giveaways fair.',
+              },
+              403,
+            );
+          }
+          await store.setJson(ipKey, { accountId, createdAt: nowIso });
+        }
+      }
+    }
 
     try {
       await sendEmail({
@@ -168,6 +212,12 @@ export async function handleAccount(req, store) {
         html: buildVerificationEmailHtml(code),
       });
     } catch (ex) {
+      if (clientIpHash && !existing) {
+        const curIp = await store.getJson(`ip_accounts/${clientIpHash}`);
+        if (curIp?.accountId === accountId) {
+          await store.deleteKey(`ip_accounts/${clientIpHash}`).catch(() => {});
+        }
+      }
       return json({ error: ex.message || 'Could not send verification email.' }, 500);
     }
 
@@ -284,9 +334,18 @@ export async function handleAccount(req, store) {
       return json({ error: 'Invalid email or password.' }, 401);
     }
 
+    const loginIpHash = getClientIpHash(req);
     account.failedLogins = 0;
     account.lockedUntil = 0;
     account.lastLoginAt = nowIso;
+    if (loginIpHash) {
+      account.lastLoginIpHash = loginIpHash;
+      if (!account.registeredIpHash) account.registeredIpHash = loginIpHash;
+      await store.compareJson(`ip_accounts/${loginIpHash}`, null, {
+        accountId: account.id,
+        createdAt: nowIso,
+      });
+    }
     await saveAccount(store, account);
 
     return json(

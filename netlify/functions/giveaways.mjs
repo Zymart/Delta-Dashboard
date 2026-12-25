@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { randomCode } from './lib/crypto.mjs';
-import { json, resolveVerifiedSession } from './lib/http.mjs';
+import { getClientIpHash, json, resolveVerifiedSession } from './lib/http.mjs';
 import { storeIdFor } from './lib/identity.mjs';
 import { getAccess } from './lib/roles.mjs';
 import { getLicenseStore } from './lib/store.mjs';
@@ -195,6 +195,12 @@ export async function handleGiveaways(req, store) {
           customProfile?.nickname ||
           (session.account ? session.account.discordGlobalName || session.account.discordUsername : session.globalName || session.username) ||
           'Member';
+        const reqIpHash = getClientIpHash(req);
+        const myIpHashes = Array.from(
+          new Set(
+            [reqIpHash, session.account?.registeredIpHash, session.account?.lastLoginIpHash].filter(Boolean),
+          ),
+        );
 
         for (let attempt = 0; attempt < 5; attempt++) {
           const current = await store.getJson(key);
@@ -213,9 +219,29 @@ export async function handleGiveaways(req, store) {
           if (entries.some((e) => e.id === viewerId)) {
             return json({ error: 'You already joined this giveaway!' }, 409);
           }
+          if (
+            myIpHashes.length > 0 &&
+            entries.some(
+              (e) =>
+                Array.isArray(e.ipHashes) && e.ipHashes.some((h) => myIpHashes.includes(h)),
+            )
+          ) {
+            return json(
+              { error: 'Only 1 entry per IP address is allowed in this giveaway.' },
+              403,
+            );
+          }
           const next = {
             ...current,
-            entries: [...entries, { id: viewerId, name: displayName, joinedAt: now() }],
+            entries: [
+              ...entries,
+              {
+                id: viewerId,
+                name: displayName,
+                joinedAt: now(),
+                ...(myIpHashes.length ? { ipHashes: myIpHashes } : {}),
+              },
+            ],
             updatedAt: now(),
           };
           if (await store.compareJson(key, current, next)) {

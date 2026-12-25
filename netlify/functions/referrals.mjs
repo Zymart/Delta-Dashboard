@@ -1,11 +1,12 @@
 import { sha256Hex } from './lib/crypto.mjs';
-import { json, resolveVerifiedSession } from './lib/http.mjs';
+import { getClientIpHash, json, resolveVerifiedSession } from './lib/http.mjs';
 import { storeIdFor } from './lib/identity.mjs';
 import { getLicenseStore } from './lib/store.mjs';
 import { getPublicProfileMap } from './profile.mjs';
 
 const REF_USER_PREFIX = 'referrals/users/';
 const REF_CODE_PREFIX = 'referrals/codes/';
+const REF_IP_PREFIX = 'ip_referrals/';
 const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const DISCOVERY_SOURCES = ['facebook', 'tiktok', 'discord', 'friend'];
 
@@ -127,6 +128,21 @@ export async function handleReferrals(req, store) {
 
     const myId = storeIdFor(session);
     const myRef = await ensureUserReferral(store, myId);
+    const reqIpHash = getClientIpHash(req);
+    const myIpHashes = Array.from(
+      new Set(
+        [
+          reqIpHash,
+          session.account?.registeredIpHash,
+          session.account?.lastLoginIpHash,
+          ...(Array.isArray(myRef.ipHashes) ? myRef.ipHashes : []),
+        ].filter(Boolean),
+      ),
+    );
+    if (myIpHashes.length > (Array.isArray(myRef.ipHashes) ? myRef.ipHashes.length : 0)) {
+      myRef.ipHashes = myIpHashes.slice(0, 6);
+      await store.setJson(REF_USER_PREFIX + myId, myRef);
+    }
 
     if (req.method === 'GET') {
       const [allUsers, profileMap] = await Promise.all([
@@ -212,6 +228,18 @@ export async function handleReferrals(req, store) {
           if (codeRec.ownerId === myId) {
             return json({ error: 'You cannot use your own invite code.' }, 400);
           }
+          // Block alt-account invite farming from the same IP address
+          const inviterRef = await store.getJson(REF_USER_PREFIX + codeRec.ownerId);
+          const inviterIps = new Set(Array.isArray(inviterRef?.ipHashes) ? inviterRef.ipHashes : []);
+          if (myIpHashes.some((h) => inviterIps.has(h))) {
+            return json({ error: 'You cannot use an invite code from the same IP address.' }, 403);
+          }
+          for (const h of myIpHashes) {
+            const usedIp = await store.getJson(REF_IP_PREFIX + h);
+            if (usedIp && usedIp.accountId !== myId) {
+              return json({ error: 'An invite code has already been redeemed from this IP address.' }, 403);
+            }
+          }
           inviterId = codeRec.ownerId;
           appliedCode = codeRec.code;
         }
@@ -221,12 +249,20 @@ export async function handleReferrals(req, store) {
           discoverySource: rawSource,
           referredBy: inviterId,
           referredByCode: appliedCode,
+          ipHashes: myIpHashes.slice(0, 6),
           onboardingDone: true,
           updatedAt: now(),
         };
         await store.setJson(REF_USER_PREFIX + myId, updated);
 
         if (inviterId && !myRef.referredBy) {
+          for (const h of myIpHashes) {
+            await store.compareJson(REF_IP_PREFIX + h, null, {
+              accountId: myId,
+              inviterId,
+              createdAt: now(),
+            });
+          }
           const myName = await resolveActorDisplay(store, session, myId);
           await creditInviter(store, inviterId, {
             id: myId,

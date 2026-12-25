@@ -7,6 +7,8 @@ import { handleMe } from '../netlify/functions/me.mjs';
 import { handleProfile } from '../netlify/functions/profile.mjs';
 import { handleReferrals } from '../netlify/functions/referrals.mjs';
 import { handleGiveaways } from '../netlify/functions/giveaways.mjs';
+import { handleAccount } from '../netlify/functions/auth-account.mjs';
+import { getClientIpHash } from '../netlify/functions/lib/http.mjs';
 
 function makeCookie(account) {
   const token = signSession(
@@ -25,9 +27,10 @@ function makeCookie(account) {
   return `delta_session=${token}`;
 }
 
-function makeReq(url, { method = 'GET', cookie = '', body = null } = {}) {
+function makeReq(url, { method = 'GET', cookie = '', body = null, ip = '' } = {}) {
   const headers = new Headers();
   if (cookie) headers.set('cookie', cookie);
+  if (ip) headers.set('x-vercel-forwarded-for', ip);
   if (body !== null) headers.set('content-type', 'application/json');
   return new Request(url, {
     method,
@@ -236,4 +239,135 @@ test('Permanent unique invite codes, discovery onboarding, profile setup, and Gi
   assert.equal(spinData.pickedWinner.name, 'AlicePro');
   assert.equal(spinData.giveaway.status, 'completed');
   assert.equal(spinData.giveaway.winners.length, 1);
+});
+
+test('1 account per IP blocks alt registration, same-IP invite farming, and duplicate-IP giveaway joins', async () => {
+  const store = createMemoryStore();
+  const sharedIp = '203.0.113.42';
+  const sharedIpHash = getClientIpHash(makeReq('https://example.test/', { ip: sharedIp }));
+
+  // Existing account bound to sharedIp
+  const mainUser = await seedAccount(store, {
+    id: 'acc_main_ip',
+    email: 'main@example.com',
+    discordId: '200001',
+    username: 'mainuser',
+    globalName: 'Main User',
+  });
+  await store.setJson(`ip_accounts/${sharedIpHash}`, {
+    accountId: mainUser.acc.id,
+    createdAt: new Date().toISOString(),
+  });
+
+  // 1) Alt registration from the same IP is blocked with 403
+  const altReg = await handleAccount(
+    makeReq('https://example.test/api/auth-account', {
+      method: 'POST',
+      ip: sharedIp,
+      body: {
+        action: 'register',
+        email: 'alt@example.com',
+        password: 'Password123!',
+        confirmPassword: 'Password123!',
+      },
+    }),
+    store,
+  );
+  assert.equal(altReg.status, 403);
+
+  // 2) Same-IP invite farming is blocked with 403
+  const mainRefRes = await handleReferrals(
+    makeReq('https://example.test/api/referrals', { cookie: mainUser.cookie, ip: sharedIp }),
+    store,
+  );
+  const { referral: mainRef } = await mainRefRes.json();
+
+  const altUser = await seedAccount(store, {
+    id: 'acc_alt_ip',
+    email: 'alt2@example.com',
+    discordId: '200002',
+    username: 'altuser',
+    globalName: 'Alt User',
+  });
+  const sameIpRef = await handleReferrals(
+    makeReq('https://example.test/api/referrals', {
+      method: 'POST',
+      cookie: altUser.cookie,
+      ip: sharedIp,
+      body: {
+        action: 'completeOnboarding',
+        discoverySource: 'friend',
+        inviteCode: mainRef.code,
+      },
+    }),
+    store,
+  );
+  assert.equal(sameIpRef.status, 403);
+
+  // 3) Duplicate-IP giveaway join is blocked with 403
+  const staff = await seedAccount(store, {
+    id: 'acc_staff_ip',
+    email: 'staff2@example.com',
+    discordId: '200003',
+    username: 'staff2',
+    globalName: 'Staff 2',
+  });
+  await store.setJson(`staff/${staff.acc.id}`, { accountId: staff.acc.id });
+
+  // Configure both profiles
+  await handleProfile(
+    makeReq('https://example.test/api/profile', {
+      method: 'POST',
+      cookie: mainUser.cookie,
+      body: { nickname: 'MainUser' },
+    }),
+    store,
+  );
+  await handleProfile(
+    makeReq('https://example.test/api/profile', {
+      method: 'POST',
+      cookie: altUser.cookie,
+      body: { nickname: 'AltUser' },
+    }),
+    store,
+  );
+
+  const created = await (
+    await handleGiveaways(
+      makeReq('https://example.test/api/giveaways', {
+        method: 'POST',
+        cookie: staff.cookie,
+        body: {
+          action: 'create',
+          prize: 'Free Key',
+          winnerCount: 1,
+          drawAt: new Date(Date.now() + 86400_000).toISOString(),
+          minInvites: 0,
+        },
+      }),
+      store,
+    )
+  ).json();
+
+  const firstJoin = await handleGiveaways(
+    makeReq('https://example.test/api/giveaways', {
+      method: 'POST',
+      cookie: mainUser.cookie,
+      ip: sharedIp,
+      body: { action: 'join', id: created.giveaway.id },
+    }),
+    store,
+  );
+  assert.equal(firstJoin.status, 200);
+
+  const dupIpJoin = await handleGiveaways(
+    makeReq('https://example.test/api/giveaways', {
+      method: 'POST',
+      cookie: altUser.cookie,
+      ip: sharedIp,
+      body: { action: 'join', id: created.giveaway.id },
+    }),
+    store,
+  );
+  assert.equal(dupIpJoin.status, 403);
 });
