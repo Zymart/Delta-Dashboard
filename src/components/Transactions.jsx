@@ -634,27 +634,52 @@ function Conversation({ deal, busy, submit }) {
         }}
       >
         {messages.length ? (
-          messages.map((m) => (
-            <article className={'deal-message' + (m.mine ? ' own' : '')} key={m.id}>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {m.profileId ? (
-                  <ProfileTrigger profileId={m.profileId} name={m.name} title={`${m.name}'s background`}>
-                    <ProfileAvatar src={m.avatar} name={m.name} size="sm" />
-                    <strong>{m.name}</strong>
-                  </ProfileTrigger>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5">
-                    <ProfileAvatar src={m.avatar} name={m.name} size="sm" />
-                    <strong>{m.name}</strong>
-                  </span>
+          messages.map((m, idx) => {
+            const prev = idx > 0 ? messages[idx - 1] : null;
+            const curMs = Date.parse(m.createdAt) || 0;
+            const prevMs = prev ? Date.parse(prev.createdAt) || 0 : 0;
+            // Rolling 3-minute window: any new message within 3 min of the previous extends the window another 3 min.
+            const showTimeDivider = !prev || curMs - prevMs > 3 * 60_000;
+            const sameSender = Boolean(
+              prev &&
+                !showTimeDivider &&
+                prev.mine === m.mine &&
+                (prev.profileId ? prev.profileId === m.profileId : prev.name === m.name && prev.role === m.role),
+            );
+            const stamp = when.format(new Date(m.createdAt));
+            return (
+              <div key={m.id} className={sameSender ? 'deal-msg-wrap grouped' : 'deal-msg-wrap'}>
+                {showTimeDivider && (
+                  <div className="deal-time-divider">
+                    <time dateTime={m.createdAt}>{stamp}</time>
+                  </div>
                 )}
-                <span className="capitalize">{m.role}</span>
-                <time dateTime={m.createdAt}>{when.format(new Date(m.createdAt))}</time>
+                <article
+                  className={'deal-message' + (m.mine ? ' own' : '') + (sameSender ? ' grouped' : '')}
+                  title={stamp}
+                >
+                  {!m.mine && !sameSender && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {m.profileId ? (
+                        <ProfileTrigger profileId={m.profileId} name={m.name} title={`${m.name}'s background`}>
+                          <ProfileAvatar src={m.avatar} name={m.name} size="sm" />
+                          <strong>{m.name}</strong>
+                        </ProfileTrigger>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5">
+                          <ProfileAvatar src={m.avatar} name={m.name} size="sm" />
+                          <strong>{m.name}</strong>
+                        </span>
+                      )}
+                      <span className="capitalize">{m.role}</span>
+                    </div>
+                  )}
+                  {m.text && <p>{m.text}</p>}
+                  {m.attachment && <MessageAttachment attachment={m.attachment} />}
+                </article>
               </div>
-              {m.text && <p>{m.text}</p>}
-              {m.attachment && <MessageAttachment attachment={m.attachment} />}
-            </article>
-          ))
+            );
+          })
         ) : (
           <div className="deal-no-messages">
             <MessagesSquare size={24} />
