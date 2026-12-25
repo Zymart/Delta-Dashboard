@@ -169,7 +169,7 @@ test('Mediated purchase protects payment and chat, authenticates both vouches an
   assert.equal(completed.status, 'completed');
   assert.equal((await listing()).stock, 1);
   await call('Staff', { action: 'close', id }, 403);
-  for (const name of ['Staff', 'Owner', 'Seller']) await call(name, vouch, 403);
+  for (const name of ['Staff', 'Owner']) await call(name, vouch, 403);
   for (const malformed of [
     { midman: null },
     { seller: { rating: 0 } },
@@ -180,22 +180,33 @@ test('Mediated purchase protects payment and chat, authenticates both vouches an
     await call('Buyer', { ...vouch, ...malformed }, 400);
   }
   assert.deepEqual(await call(null, '?vouches=1'), { vouches: [] });
-  assert.equal((await call('Buyer', vouch)).deal.status, 'vouched');
+  const afterBuyerVouch = (await call('Buyer', vouch)).deal;
+  assert.equal(afterBuyerVouch.status, 'completed');
+  assert.equal(afterBuyerVouch.buyerVouched, true);
+  assert.equal(afterBuyerVouch.sellerVouched, false);
   await call('Buyer', vouch, 403);
+  await call('Staff', { action: 'close', id }, 403);
+  const sellerVouch = {
+    action: 'vouch',
+    id,
+    buyer: { rating: 5, text: 'Fast payment' },
+    midman: { rating: 5, text: 'Smooth midman' },
+  };
+  const afterSellerVouch = (await call('Seller', sellerVouch)).deal;
+  assert.equal(afterSellerVouch.status, 'vouched');
+  assert.equal(afterSellerVouch.sellerVouched, true);
+  await call('Seller', sellerVouch, 403);
   await call('Buyer', message, 403);
   await call('Seller', { action: 'close', id }, 403);
   const { vouches } = await call(null, '?vouches=1');
-  assert.equal(vouches.length, 2);
+  assert.equal(vouches.length, 4);
   assert.doesNotMatch(
     JSON.stringify(vouches),
     /Spoof|secret chat|private|acc_|discord_|@example|unselected method/,
   );
-  for (const entry of vouches) {
-    assert.equal(entry.author, 'Buyer');
-    assert.equal(entry.product, 'Example product');
-  }
   assert.equal(vouches.find((v) => v.type === 'seller').recipient, 'Seller');
   assert.equal(vouches.find((v) => v.type === 'seller').recipientUsername, 'seller.test');
+  assert.equal(vouches.find((v) => v.type === 'buyer').recipient, 'Buyer');
   assert.equal(vouches.find((v) => v.type === 'midman').recipientUsername, 'staff.test');
   assert.equal(vouches.find((v) => v.type === 'seller').text, 'Delivered quickly');
   assert.equal(vouches.find((v) => v.type === 'midman').recipient, 'Staff');
@@ -250,10 +261,13 @@ test('Direct purchase requires verification, gives the seller control and permit
   await call('Seller', { action: 'complete', id });
   await call('Buyer', { action: 'vouch', id, seller, midman }, 400);
   await call('Buyer', { action: 'vouch', id, seller });
+  await call('Seller', { action: 'close', id }, 403);
+  await call('Seller', { action: 'vouch', id, buyer: { rating: 5, text: 'Great buyer' } });
   await call('Seller', { action: 'close', id });
   const { vouches } = await call(null, '?vouches=1');
-  assert.equal(vouches.length, 1);
-  assert.equal(vouches[0].type, 'seller');
+  assert.equal(vouches.length, 2);
+  assert.ok(vouches.some((v) => v.type === 'seller'));
+  assert.ok(vouches.some((v) => v.type === 'buyer'));
   const { posts } = await call(null, '', 200, handleMarketplace);
   assert.equal(posts[0].stock, 1);
   assert.equal(posts[0].sales, undefined);

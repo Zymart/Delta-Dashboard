@@ -275,6 +275,7 @@ export default function ProductsView({
   loading,
   authenticated,
   storeOpen,
+  embedded = false,
   onRequireAuth,
   onOrderPlaced,
 }) {
@@ -282,7 +283,11 @@ export default function ProductsView({
   const [pickedOption, setPickedOption] = useState('');
   return (
     <>
-      <h1 className="page-title">Products</h1>
+      {embedded ? (
+        <h2 className="text-lg font-semibold tracking-tight text-white">Official ReLife Store</h2>
+      ) : (
+        <h1 className="page-title">Products</h1>
+      )}
       {!storeOpen && <p className="notice">New orders are paused.</p>}
       {!products.length ? (
         <div className="empty">

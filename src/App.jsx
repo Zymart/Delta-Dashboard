@@ -16,6 +16,7 @@ import {
   Shield,
   ShoppingBag,
   Store,
+  UserRound,
   Users,
   X,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ import OrdersPanel from './components/OrdersPanel.jsx';
 import NotificationsPanel from './components/NotificationsPanel.jsx';
 import AuthPanel from './components/AuthPanel.jsx';
 import Marketplace from './components/Marketplace.jsx';
+import ProfilePanel from './components/ProfilePanel.jsx';
 import Keys from './components/Keys.jsx';
 import Transactions from './components/Transactions.jsx';
 import Vouches from './components/Vouches.jsx';
@@ -35,10 +37,10 @@ import { Brand, FestiveBanner, useHoliday } from './components/Holiday.jsx';
 import './mobile.css';
 
 const pages = {
-  '/products': ['Products', Package, 'Explore'],
-  '/marketplace': ['Marketplace', ShoppingBag, 'Explore'],
+  '/products': ['Store & Market', ShoppingBag, 'Explore'],
   '/vouches': ['Vouches', Star, 'Explore'],
   '/midman-vouches': ['Midman vouches', ShieldCheck, 'Explore'],
+  '/profile': ['Profile', UserRound, 'Account'],
   '/my-store': ['My store', Store, 'Account'],
   '/transactions': ['Transactions', MessagesSquare, 'Account'],
   '/orders': ['My orders', ReceiptText, 'Account'],
@@ -58,6 +60,7 @@ function currentPath() {
   const path = location.pathname.replace(/\/+$/, '');
   if (path === '/license') return '/keys';
   if (path === '/admin') return '/admin/products';
+  if (path === '/marketplace') return '/products';
   return pages[path] || authModes[path] ? path : '/products';
 }
 
@@ -68,6 +71,7 @@ export default function App() {
   const [state, setState] = useState(null);
   const [products, setProducts] = useState(null);
   const [orders, setOrders] = useState(null);
+  const [storeSection, setStoreSection] = useState('all');
   const [sidebar, setSidebar] = useState(false);
   const [compact, setCompact] = useState(false);
   const [error, setError] = useState('');
@@ -162,9 +166,9 @@ export default function App() {
   const returnTo = new URLSearchParams(location.search).get('next');
   const showTabs = !setup && !authModes[path] && !(path === '/transactions' && dealId);
   const tabRoutes = ready
-    ? ['/products', '/marketplace', '/my-store', '/transactions']
-    : ['/products', '/marketplace', '/vouches', '/midman-vouches'];
-  const tabLabels = { '/marketplace': 'Market', '/transactions': 'Deals', '/midman-vouches': 'Midman' };
+    ? ['/products', '/my-store', '/transactions', '/profile']
+    : ['/products', '/vouches', '/midman-vouches'];
+  const tabLabels = { '/products': 'Store', '/transactions': 'Deals', '/midman-vouches': 'Midman' };
 
   useEffect(() => {
     const authError = new URLSearchParams(location.search).get('auth_error');
@@ -358,12 +362,14 @@ export default function App() {
             />
           </>
         );
-      case '/marketplace':
+      case '/profile':
+        return <ProfilePanel onProfileUpdated={loadSession} />;
       case '/my-store':
         return (
           <Marketplace
-            key={user?.accountId || user?.id || 'guest'}
-            mine={path === '/my-store'}
+            key={(user?.accountId || user?.id || 'guest') + ':mine'}
+            mine
+            currentProfileId={user?.profileId || ''}
             onDeal={openDeal}
             authenticated={ready}
             navigate={navigate}
@@ -416,23 +422,66 @@ export default function App() {
         );
       default:
         return (
-          <ProductsView
-            products={products || []}
-            loading={!products}
-            authenticated={ready}
-            storeOpen={isOwner || config.storeOpen !== false}
-            onRequireAuth={login}
-            onOrderPlaced={(order) => {
-              if (order?.chatDealId) {
-                refresh();
-                openDeal(order.chatDealId);
-                setNotice('Order submitted! Your private order chat is ready.');
-              } else {
-                navigate('/orders');
-                setNotice('Order submitted for review.');
-              }
-            }}
-          />
+          <div className="space-y-8">
+            <div className="bar flex-wrap gap-3">
+              <h1 className="page-title">Store & Marketplace</h1>
+              <div className="flex flex-wrap gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-1">
+                {[
+                  ['all', 'All'],
+                  ['official', 'Official Store'],
+                  ['market', 'Marketplace'],
+                ].map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setStoreSection(id)}
+                    className={
+                      'cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition ' +
+                      (storeSection === id
+                        ? 'bg-[#ff686e] text-white'
+                        : 'text-zinc-300 hover:bg-white/5 hover:text-white')
+                    }
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {(storeSection === 'all' || storeSection === 'official') && (
+              <section className="space-y-4">
+                <ProductsView
+                  embedded
+                  products={products || []}
+                  loading={!products}
+                  authenticated={ready}
+                  storeOpen={isOwner || config.storeOpen !== false}
+                  onRequireAuth={login}
+                  onOrderPlaced={(order) => {
+                    if (order?.chatDealId) {
+                      refresh();
+                      openDeal(order.chatDealId);
+                      setNotice('Order submitted! Your private order chat is ready.');
+                    } else {
+                      navigate('/orders');
+                      setNotice('Order submitted for review.');
+                    }
+                  }}
+                />
+              </section>
+            )}
+            {(storeSection === 'all' || storeSection === 'market') && (
+              <section className="space-y-4 border-t border-white/10 pt-6">
+                <Marketplace
+                  key={(user?.accountId || user?.id || 'guest') + ':public'}
+                  embedded
+                  currentProfileId={user?.profileId || ''}
+                  onDeal={openDeal}
+                  authenticated={ready}
+                  navigate={navigate}
+                />
+              </section>
+            )}
+          </div>
         );
     }
   }
@@ -491,8 +540,15 @@ export default function App() {
                     {unread > 0 && <i className="unread" />}
                   </button>
                 )}
-                <div className="profile">
-                  {user?.avatar && user?.id ? (
+                <button
+                  type="button"
+                  onClick={() => navigate('/profile')}
+                  className="profile cursor-pointer"
+                  title="Edit my profile"
+                >
+                  {user?.customAvatar ? (
+                    <img alt="" className="avatar" src={user.customAvatar} />
+                  ) : user?.avatar && user?.id ? (
                     <img
                       alt=""
                       className="avatar"
@@ -507,7 +563,7 @@ export default function App() {
                   {(isOwner || isStaff || isSupport) && (
                     <span className="rank">{isOwner ? 'Owner' : isStaff ? 'Staff' : 'Support'}</span>
                   )}
-                </div>
+                </button>
               </>
             ) : (
               state &&

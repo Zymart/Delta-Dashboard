@@ -6,6 +6,7 @@ import { handleMarketplace } from '../netlify/functions/marketplace.mjs';
 import { handleMe } from '../netlify/functions/me.mjs';
 import { handleOrders } from '../netlify/functions/orders.mjs';
 import { handleProducts } from '../netlify/functions/products.mjs';
+import { handleProfile } from '../netlify/functions/profile.mjs';
 import { signSession } from '../netlify/functions/lib/crypto.mjs';
 import { createMemoryStore, getSessionSecret, saveAccount } from '../netlify/functions/lib/store.mjs';
 
@@ -229,4 +230,138 @@ test('Support role and granular License Key permissions restrict Staff/Support t
   );
   assert.deepEqual(updatedSup.supportPermissions, ['keys_reset_hwid', 'midman']);
   assert.deepEqual((await call('support', null, handleMe)).permissions, ['keys_reset_hwid', 'midman']);
+});
+
+test('Profiles, public background, marketplace QR methods, tandem co-sellers (up to 5), and chat attachments work end-to-end', async (t) => {
+  const { store, call } = await setup(t);
+  await call('owner', { action: 'setMemberRole', accountId: 'support', role: 'support' }, handleAdmin);
+  await call('owner', { action: 'setMemberRole', accountId: 'staff', role: 'staff' }, handleAdmin);
+
+  // Edit profile nickname, bio, Roblox username, and avatar
+  const savedProf = await call(
+    'support',
+    {
+      nickname: 'PilotKing',
+      bio: 'Trusted 24/7 pilot service',
+      robloxUsername: 'PilotKingRBX',
+      activeHours: '9AM - 11PM PHT',
+      contactNote: 'DM anytime',
+      avatar: png,
+    },
+    handleProfile,
+  );
+  assert.equal(savedProf.profile.nickname, 'PilotKing');
+  assert.equal(savedProf.profile.robloxUsername, 'PilotKingRBX');
+  assert.ok(savedProf.profile.avatar.startsWith('/api/profile?avatar='));
+
+  // Create store + add Tandem co-seller + save post with QR code payment method
+  const myShop = await call('support', { action: 'saveStore', name: 'Tandem Pilot Hub' }, handleMarketplace);
+  assert.equal(myShop.store.owner, 'PilotKing');
+  const withCo = await call(
+    'support',
+    { action: 'addCoSeller', username: '@staff' },
+    handleMarketplace,
+  );
+  assert.equal(withCo.store.coSellers.length, 1);
+  assert.equal(withCo.store.coSellers[0].username, 'staff');
+
+  // Co-seller can publish a post in the tandem store with QR + details payment method
+  const created = await call(
+    'staff',
+    {
+      action: 'savePost',
+      storeId: myShop.store.id,
+      name: 'Tandem Boost',
+      stock: 5,
+      price: 150,
+      description: 'Boost by tandem team',
+      banner: png,
+      paymentMethods: [{ label: 'GCash', mode: 'both', details: '09175551234', qrImage: png }],
+    },
+    handleMarketplace,
+    '?mine=1',
+  );
+  assert.equal(created.post.storeId, myShop.store.id);
+  assert.ok(created.post.paymentMethods[0].qrImage.startsWith('/api/marketplace?image='));
+
+  // Public catalog hides QR image & transfer details, shows nickname + co-sellers
+  const pub = await call(null, null, handleMarketplace);
+  assert.equal(pub.posts[0].paymentMethods[0].qrImage, undefined);
+  assert.equal(pub.stores[0].owner, 'PilotKing');
+  assert.equal(pub.stores[0].coSellers.length, 1);
+
+  // Co-seller cannot buy their own tandem store listing
+  await call(
+    'staff',
+    {
+      action: 'buy',
+      postId: created.post.id,
+      quantity: 1,
+      methodIndex: 0,
+      midman: false,
+      updatedAt: created.post.updatedAt,
+    },
+    handleDeals,
+    '',
+    403,
+  );
+
+  // Buyer purchases -> gets QR code in private deal, exchanges photo/file attachments with co-seller
+  const bought = await call(
+    'buyer',
+    {
+      action: 'buy',
+      postId: created.post.id,
+      quantity: 1,
+      methodIndex: 0,
+      midman: false,
+      updatedAt: created.post.updatedAt,
+    },
+    handleDeals,
+  );
+  assert.ok(bought.deal.payment.qrImage.startsWith('/api/marketplace?image='));
+
+  const msgWithPhoto = await call(
+    'buyer',
+    {
+      action: 'message',
+      id: bought.deal.id,
+      text: 'Payment proof attached',
+      attachment: { name: 'receipt.png', dataUrl: png },
+    },
+    handleDeals,
+  );
+  const att = msgWithPhoto.deal.messages[0].attachment;
+  assert.ok(att.url.startsWith('/api/deals?media='));
+
+  // Co-seller can reply with a text file attachment & download buyer's photo, while outsider gets 404
+  const txtDataUrl = 'data:text/plain;base64,' + Buffer.from('pilot log ok').toString('base64');
+  const coReply = await call(
+    'staff',
+    {
+      action: 'message',
+      id: bought.deal.id,
+      text: '',
+      attachment: { name: 'log.txt', dataUrl: txtDataUrl },
+    },
+    handleDeals,
+  );
+  assert.equal(coReply.deal.role, 'seller');
+  assert.equal(coReply.deal.messages.length, 2);
+
+  // Co-seller marks Done, both Buyer & Seller vouch, then Co-seller closes (wiping attachments!)
+  await call('staff', { action: 'complete', id: bought.deal.id }, handleDeals);
+  await call('buyer', { action: 'vouch', id: bought.deal.id, seller: { rating: 5, text: 'Legit tandem!' } }, handleDeals);
+  await call('staff', { action: 'vouch', id: bought.deal.id, buyer: { rating: 5, text: 'Smooth buyer!' } }, handleDeals);
+  await call('staff', { action: 'close', id: bought.deal.id }, handleDeals);
+
+  // Attachments deleted on close
+  assert.deepEqual(await store.listJson('marketplace/deal-media/'), []);
+
+  // Public background API shows stats & vouches without leaking private email
+  const bg = await call(null, null, handleProfile, '?id=' + myShop.store.id);
+  assert.equal(bg.profile.nickname, 'PilotKing');
+  assert.equal(bg.profile.stats.sellerVouches, 1);
+  assert.equal(bg.profile.stats.completedDeals, 1);
+  assert.doesNotMatch(JSON.stringify(bg), /@example\.test|discord_support/);
 });

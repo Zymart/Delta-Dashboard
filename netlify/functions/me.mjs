@@ -144,9 +144,11 @@ export async function handleMe(req, store) {
 
   const sanitizedKeys = rawKeys.map(sanitizeKeyForClient);
   const primaryKey = sanitizedKeys[0] || null;
-  const [access, verified] = await Promise.all([
+  const myStoreId = storeIdFor(session);
+  const [access, verified, customProfile] = await Promise.all([
     getAccess(store, session),
-    isVerifiedSeller(store, storeIdFor(session)),
+    isVerifiedSeller(store, myStoreId),
+    myStoreId ? store.getJson(`profiles/${myStoreId}`) : null,
   ]);
 
   return json({
@@ -161,11 +163,13 @@ export async function handleMe(req, store) {
     redeemedKey,
     user: {
       accountId: session.accountId,
+      profileId: myStoreId || '',
       email: session.email,
       id: session.discordId,
       username: session.username,
-      globalName: session.globalName,
+      globalName: customProfile?.nickname || session.globalName,
       avatar: session.avatar,
+      customAvatar: customProfile?.avatar || '',
       webhookUrl: session.account?.webhookUrl || primaryKey?.webhookUrl || '',
     },
     keys: sanitizedKeys,

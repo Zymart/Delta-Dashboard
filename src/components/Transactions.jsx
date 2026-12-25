@@ -6,18 +6,23 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Download,
+  FileText,
   LockKeyhole,
   MessagesSquare,
+  Paperclip,
   RefreshCw,
   Search,
   Send,
   ShieldCheck,
   Star,
+  X,
   XCircle,
 } from 'lucide-react';
 import { request } from '../lib/api';
-import { currencySymbol } from '../lib/imageUtils';
+import { compressImageFile, currencySymbol } from '../lib/imageUtils';
 import Dialog from './Dialog';
+import { CheckBackgroundButton, ProfileTrigger } from './UserProfileBadge';
 import { Review } from './Vouches';
 import './transactions.css';
 
@@ -43,20 +48,20 @@ const labels = {
 const actions = {
   claim: ['Claim transaction', ShieldCheck],
   complete: [
-    'Complete transaction',
+    'Done Transaction',
     CheckCircle2,
-    'Confirm that payment and delivery are complete. The buyer can then leave feedback.',
+    'Confirm that payment and delivery are done. Both buyer and seller will then be required to leave vouches before closing.',
   ],
-  vouch: ['Leave a vouch', Star],
+  vouch: ['Leave required vouch', Star],
   close: [
-    'Close transaction',
+    'Close Transaction',
     LockKeyhole,
-    'This permanently deletes the chat for everyone. Published vouches will stay visible.',
+    'This permanently deletes the chat and attachments for everyone. Published vouches stay visible.',
   ],
   cancel: [
     'Cancel transaction',
     XCircle,
-    'This ends the transaction and permanently deletes the chat for everyone.',
+    'This ends the transaction and permanently deletes the chat and attachments for everyone.',
   ],
 };
 
@@ -225,7 +230,14 @@ function TransactionList({ deals, onSelect, refresh }) {
 }
 
 function Feedback({ deal, send, busy }) {
-  const recipients = deal.midman ? ['midman', 'seller'] : ['seller'];
+  const recipients =
+    deal.role === 'seller'
+      ? deal.midman
+        ? ['midman', 'buyer']
+        : ['buyer']
+      : deal.midman
+        ? ['midman', 'seller']
+        : ['seller'];
   function submit(e) {
     e.preventDefault();
     const values = new FormData(e.currentTarget);
@@ -237,6 +249,11 @@ function Feedback({ deal, send, busy }) {
   }
   return (
     <form className="editor" onSubmit={submit}>
+      <p className="muted text-xs">
+        {recipients.length > 1
+          ? `Required before closing: vouch both ${recipients.join(' and ')}.`
+          : `Required before closing: vouch the ${recipients[0]}.`}
+      </p>
       {recipients.map((role) => (
         <fieldset key={role} className="space-y-2" disabled={busy}>
           <legend className="text-sm font-semibold [overflow-wrap:anywhere]">
@@ -270,7 +287,7 @@ function Feedback({ deal, send, busy }) {
       ))}
       <div className="form-actions">
         <button className="btn primary" disabled={busy}>
-          {busy ? 'Publishing…' : deal.midman ? 'Publish both vouches' : 'Publish vouch'}
+          {busy ? 'Publishing…' : recipients.length > 1 ? 'Publish both vouches' : 'Publish vouch'}
         </button>
       </div>
     </form>
@@ -279,7 +296,8 @@ function Feedback({ deal, send, busy }) {
 
 function Payment({ payment }) {
   const [copied, setCopied] = useState('');
-  if (!payment?.label && !payment?.details) return null;
+  const [zoomQr, setZoomQr] = useState(false);
+  if (!payment?.label && !payment?.details && !payment?.qrImage) return null;
   async function copy() {
     try {
       await navigator.clipboard.writeText(payment.details);
@@ -290,7 +308,7 @@ function Payment({ payment }) {
     setTimeout(() => setCopied(''), 2000);
   }
   return (
-    <section className="deal-payment">
+    <section className="deal-payment space-y-2.5">
       <div className="bar">
         <h3>{payment.label}</h3>
         {payment.details && (
@@ -300,34 +318,177 @@ function Payment({ payment }) {
           </button>
         )}
       </div>
-      {payment.details && <p className="whitespace-pre-wrap">{payment.details}</p>}
+      {payment.mode !== 'qr' && payment.details && <p className="whitespace-pre-wrap">{payment.details}</p>}
+      {payment.mode !== 'details' && payment.qrImage && (
+        <button
+          type="button"
+          className="block cursor-zoom-in"
+          aria-label="Enlarge QR code"
+          onClick={() => setZoomQr(true)}
+        >
+          <img
+            src={payment.qrImage}
+            alt={payment.label + ' QR code'}
+            className="max-h-44 rounded-lg bg-white p-2"
+          />
+        </button>
+      )}
+      {zoomQr && (
+        <Dialog title={payment.label + ' QR code'} close={() => setZoomQr(false)}>
+          <div className="editor">
+            <img
+              src={payment.qrImage}
+              alt={payment.label + ' QR code'}
+              className="mx-auto max-h-[70dvh] rounded-lg bg-white p-3"
+            />
+          </div>
+        </Dialog>
+      )}
     </section>
   );
 }
 
 function Participants({ deal }) {
+  const idMap = {
+    buyer: deal.buyerId,
+    seller: deal.kind === 'store_order' ? '' : deal.sellerId,
+    midman: deal.midmanId,
+  };
   return (
-    <dl className="deal-people">
-      {['buyer', 'seller', 'midman'].map(
-        (role) =>
-          (deal[role] || (role === 'midman' && deal.status === 'waiting')) && (
-            <div key={role}>
-              <dt>{role}</dt>
-              <dd>
-                {deal[role] || 'Unassigned'} {role === deal.role && <span className="rank">You</span>}
-              </dd>
+    <div className="space-y-3">
+      <dl className="deal-people">
+        {['buyer', 'seller', 'midman'].map(
+          (role) =>
+            (deal[role] || (role === 'midman' && deal.status === 'waiting')) && (
+              <div key={role}>
+                <dt>{role}</dt>
+                <dd className="flex flex-wrap items-center gap-1.5">
+                  {idMap[role] ? (
+                    <ProfileTrigger
+                      profileId={idMap[role]}
+                      name={deal[role]}
+                      title={`${role[0].toUpperCase() + role.slice(1)} background`}
+                    >
+                      {deal[role]}
+                    </ProfileTrigger>
+                  ) : (
+                    <span>{deal[role] || 'Unassigned'}</span>
+                  )}
+                  {role === deal.role && <span className="rank">You</span>}
+                </dd>
+              </div>
+            ),
+        )}
+      </dl>
+      <div className="flex flex-wrap gap-2">
+        {idMap.buyer && (
+          <CheckBackgroundButton
+            profileId={idMap.buyer}
+            label="Check buyer background"
+            className="btn !min-h-8 !px-2.5 text-xs"
+          />
+        )}
+        {idMap.seller && (
+          <CheckBackgroundButton
+            profileId={idMap.seller}
+            label="Check seller background"
+            className="btn !min-h-8 !px-2.5 text-xs"
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function formatFileSize(bytes) {
+  if (!bytes) return '';
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+}
+
+function readAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Could not read file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function MessageAttachment({ attachment }) {
+  const [zoom, setZoom] = useState(false);
+  if (!attachment?.url) return null;
+  const mime = String(attachment.mime || '');
+  if (mime.startsWith('image/')) {
+    return (
+      <div className="mt-2">
+        <button
+          type="button"
+          className="block cursor-zoom-in"
+          aria-label={'View ' + attachment.name}
+          onClick={() => setZoom(true)}
+        >
+          <img
+            src={attachment.url}
+            alt={attachment.name}
+            className="max-h-56 max-w-full rounded-lg border border-white/10 object-contain"
+          />
+        </button>
+        {zoom && (
+          <Dialog wide title={attachment.name} close={() => setZoom(false)}>
+            <div className="editor space-y-3">
+              <img src={attachment.url} alt={attachment.name} className="mx-auto max-h-[75dvh] object-contain" />
+              <div className="form-actions">
+                <a href={attachment.url} download={attachment.name} className="btn primary">
+                  <Download size={15} />
+                  Download
+                </a>
+              </div>
             </div>
-          ),
-      )}
-    </dl>
+          </Dialog>
+        )}
+      </div>
+    );
+  }
+  if (mime.startsWith('video/')) {
+    return (
+      <div className="mt-2">
+        <video
+          controls
+          playsInline
+          preload="metadata"
+          src={attachment.url}
+          className="max-h-64 max-w-full rounded-lg border border-white/10 bg-black"
+        />
+      </div>
+    );
+  }
+  return (
+    <a
+      href={attachment.url}
+      download={attachment.name}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="mt-2 inline-flex max-w-full items-center gap-2 rounded-xl border border-white/15 bg-black/30 px-3 py-2 text-xs text-zinc-100 hover:border-white/35"
+    >
+      <FileText size={15} className="shrink-0 text-cyan-300" />
+      <span className="truncate font-medium">{attachment.name}</span>
+      {attachment.size > 0 && <span className="muted shrink-0">{formatFileSize(attachment.size)}</span>}
+      <Download size={14} className="shrink-0 text-zinc-400" />
+    </a>
   );
 }
 
 function Conversation({ deal, busy, submit }) {
   const [draft, setDraft] = useState('');
+  const [attachment, setAttachment] = useState(null);
+  const [attachError, setAttachError] = useState('');
+  const [readingFile, setReadingFile] = useState(false);
   const log = useRef(null);
   const atBottom = useRef(true);
   const input = useRef(null);
+  const filePicker = useRef(null);
   const messages = deal.messages || [];
   const last = messages.at(-1);
   const canMessage = deal.actions.includes('message');
@@ -371,16 +532,52 @@ function Conversation({ deal, busy, submit }) {
     };
   }, [canMessage]);
 
+  async function pickAttachment(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAttachError('');
+    setReadingFile(true);
+    try {
+      let dataUrl = '';
+      if (['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+        dataUrl = await compressImageFile(file, {
+          maxWidth: 1440,
+          maxHeight: 1440,
+          quality: 0.84,
+          forceJpeg: true,
+        });
+      } else {
+        if (file.size > 3_100_000) {
+          throw new Error('File or video must be 3 MB or smaller.');
+        }
+        dataUrl = await readAsDataUrl(file);
+      }
+      setAttachment({ name: file.name, mime: file.type || 'application/octet-stream', size: file.size, dataUrl });
+    } catch (err) {
+      setAttachError(err.message);
+    } finally {
+      setReadingFile(false);
+    }
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
     const text = draft.trim();
-    if (!text || busy) return;
+    if ((!text && !attachment) || busy || readingFile) return;
     const command = text.toLowerCase().slice(1);
-    if (text.startsWith('/') && actions[command] && deal.actions.includes(command)) {
+    if (!attachment && text.startsWith('/') && actions[command] && deal.actions.includes(command)) {
       submit(command);
       setDraft('');
-    } else if (await submit('message', { text })) {
+    } else if (
+      await submit('message', {
+        text,
+        ...(attachment ? { attachment: { name: attachment.name, dataUrl: attachment.dataUrl } } : {}),
+      })
+    ) {
       setDraft((prev) => (prev === draft ? '' : prev));
+      setAttachment(null);
+      setAttachError('');
       input.current?.focus();
     }
   }
@@ -390,7 +587,7 @@ function Conversation({ deal, busy, submit }) {
       <h2>
         <LockKeyhole size={15} />
         Private chat
-        <span className="muted ml-auto text-xs font-normal">Owners can join</span>
+        <span className="muted ml-auto text-xs font-normal">Hover or tap a name to view profile</span>
       </h2>
       <div
         className="deal-log"
@@ -406,11 +603,18 @@ function Conversation({ deal, busy, submit }) {
           messages.map((m) => (
             <article className={'deal-message' + (m.mine ? ' own' : '')} key={m.id}>
               <div>
-                <strong>{m.name}</strong>
+                {m.profileId ? (
+                  <ProfileTrigger profileId={m.profileId} name={m.name} title={`${m.name}'s background`}>
+                    <strong>{m.name}</strong>
+                  </ProfileTrigger>
+                ) : (
+                  <strong>{m.name}</strong>
+                )}
                 <span className="capitalize">{m.role}</span>
                 <time dateTime={m.createdAt}>{when.format(new Date(m.createdAt))}</time>
               </div>
-              <p>{m.text}</p>
+              {m.text && <p>{m.text}</p>}
+              {m.attachment && <MessageAttachment attachment={m.attachment} />}
             </article>
           ))
         ) : (
@@ -420,8 +624,49 @@ function Conversation({ deal, busy, submit }) {
           </div>
         )}
       </div>
+      {attachError && (
+        <p role="alert" className="error px-4 pt-2 text-xs">
+          {attachError}
+        </p>
+      )}
+      {attachment && (
+        <div className="mx-3 mt-2 flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs">
+          {attachment.mime.startsWith('image/') ? (
+            <img src={attachment.dataUrl} alt="" className="size-9 rounded object-cover" />
+          ) : (
+            <FileText size={16} className="shrink-0 text-cyan-300" />
+          )}
+          <span className="min-w-0 flex-1 truncate text-white">{attachment.name}</span>
+          <span className="muted shrink-0">{formatFileSize(attachment.size)}</span>
+          <button
+            type="button"
+            aria-label="Remove attachment"
+            className="icon-btn !size-7"
+            onClick={() => setAttachment(null)}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
       {canMessage && (
         <form className="deal-composer" onSubmit={handleSubmit}>
+          <input
+            ref={filePicker}
+            type="file"
+            hidden
+            accept="image/*,video/*,.pdf,.txt,.zip,.doc,.docx"
+            onChange={pickAttachment}
+          />
+          <button
+            type="button"
+            className="icon-btn shrink-0"
+            aria-label="Attach photo, video, or file"
+            title="Attach photo, video, or file (up to 3 MB)"
+            disabled={busy || readingFile}
+            onClick={() => filePicker.current?.click()}
+          >
+            <Paperclip size={17} />
+          </button>
           <textarea
             ref={input}
             className="field"
@@ -430,7 +675,7 @@ function Conversation({ deal, busy, submit }) {
             aria-label="Message"
             enterKeyHint="send"
             rows={1}
-            placeholder="Write a message"
+            placeholder={readingFile ? 'Preparing attachment…' : 'Write a message or attach a file'}
             maxLength={1000}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -442,7 +687,7 @@ function Conversation({ deal, busy, submit }) {
           <button
             className="btn primary"
             aria-label="Send message"
-            disabled={!draft.trim() || busy}
+            disabled={(!draft.trim() && !attachment) || busy || readingFile}
             onMouseDown={(e) => {
               if (document.activeElement === input.current) e.preventDefault();
             }}
@@ -591,12 +836,21 @@ function Transaction({ id, onSelect, refresh }) {
                 <Participants deal={deal} />
                 {!ended && deal.status !== 'vouched' && <Payment payment={deal.payment} />}
               </div>
+              {deal.status === 'completed' && (
+                <div className="mt-4 space-y-1.5 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">
+                  <p className="font-semibold">Required vouches before closing:</p>
+                  <p>
+                    Buyer vouch: <b>{deal.buyerVouched ? 'Done' : 'Pending'}</b> · Seller vouch:{' '}
+                    <b>{deal.sellerVouched ? 'Done' : 'Pending'}</b>
+                  </p>
+                </div>
+              )}
               {deal.status === 'vouched' && (
                 <p className="mt-4 text-sm text-emerald-300" role="status">
-                  {deal.midman ? 'Vouches published. ' : 'Vouch published. '}
+                  All required vouches published.{' '}
                   {deal.actions.includes('close')
-                    ? 'You can close this transaction.'
-                    : 'The ' + (deal.midman ? 'midman' : 'seller') + ' can close this transaction.'}
+                    ? 'You can now close this transaction.'
+                    : 'Waiting for the ' + (deal.midman ? 'midman' : 'seller') + ' to close this transaction.'}
                 </p>
               )}
               {buttons.length > 0 && (

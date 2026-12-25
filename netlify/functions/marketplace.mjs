@@ -2,7 +2,8 @@ import { randomCode, validateImageDataUrl } from './lib/crypto.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
 import { storeIdFor } from './lib/identity.mjs';
 import { getStoreRole, getStoreRoleMap, getVerifiedSellers, isVerifiedSeller } from './lib/roles.mjs';
-import { getLicenseStore } from './lib/store.mjs';
+import { getAllAccounts, getLicenseStore } from './lib/store.mjs';
+import { getPublicProfileMap } from './profile.mjs';
 
 // Separate metadata records prevent simultaneous posts from overwriting a shared feed.
 // Images live outside the catalog so browsing never reads full-size galleries.
@@ -12,6 +13,7 @@ const POST = CATALOG + 'posts/';
 const MEDIA = 'marketplace/media/';
 const IMAGE_URL = '/api/marketplace?image=';
 const ID = /^[a-f0-9]{32}$/;
+const MAX_CO_SELLERS = 4; // 1 main owner + up to 4 co-sellers = 5 sellers per store
 const newId = () => randomCode(16).toLowerCase();
 
 class InputError extends Error {
@@ -45,7 +47,7 @@ function amount(value, pattern, limit, message) {
   return Number(value);
 }
 
-function paymentMethods(input) {
+function paymentMethods(input, previousMedia, uploads) {
   if (!Array.isArray(input) || !input.length || input.length > 8) {
     throw new InputError('Add between 1 and 8 payment methods.');
   }
@@ -55,7 +57,15 @@ function paymentMethods(input) {
     const key = label.toLowerCase().replace(/\s+/g, ' ');
     if (labels.has(key)) throw new InputError('Use a different name for each payment method.');
     labels.add(key);
-    return { label, details: text(method.details ?? '', 'Transfer details', 500, false) };
+    const details = text(method.details ?? '', 'Transfer details', 500, false);
+    const hasMode = method.mode === 'qr' || method.mode === 'details' || method.mode === 'both';
+    const qrImage = method.qrImage ? prepareImage(method.qrImage, previousMedia, uploads) : '';
+    return {
+      label,
+      details,
+      ...(hasMode ? { mode: method.mode } : {}),
+      ...(qrImage ? { qrImage } : {}),
+    };
   });
 }
 
@@ -81,9 +91,10 @@ function postOptions(input) {
 }
 
 // A catalog response never contains transaction IDs. Only the authenticated
-// seller's private editor receives transfer instructions for that seller's posts.
-function clientPost(post, privateStoreId) {
+// seller's private editor receives transfer instructions & QR codes for that seller's posts.
+function clientPost(post, privateStoreIds) {
   const { id, storeId, name, price, stock, description, banner, images, createdAt, updatedAt } = post;
+  const canSeePrivate = privateStoreIds && privateStoreIds.has(storeId);
   return {
     id,
     storeId,
@@ -96,53 +107,160 @@ function clientPost(post, privateStoreId) {
     createdAt,
     updatedAt,
     ...(Array.isArray(post.options) && post.options.length ? { options: post.options } : {}),
-    paymentMethods: (post.paymentMethods || []).map(({ label, details }) =>
-      privateStoreId && privateStoreId === storeId ? { label, details } : { label },
+    paymentMethods: (post.paymentMethods || []).map(({ label, details, mode, qrImage }) =>
+      canSeePrivate
+        ? {
+            label,
+            details: details || '',
+            ...(mode ? { mode } : {}),
+            ...(qrImage ? { qrImage } : {}),
+          }
+        : { label },
     ),
+  };
+}
+
+function presentStore(entry, verifiedSet, roleMap, profileMap) {
+  const prof = profileMap?.get(entry.id);
+  const coSellers = Array.isArray(entry.coSellers) && entry.coSellers.length
+    ? entry.coSellers.map((c) => {
+        const cp = profileMap?.get(c.id);
+        return {
+          id: c.id,
+          name: cp?.nickname || c.name || c.username || 'Seller',
+          username: cp?.username || c.username || '',
+          ...(cp?.avatar ? { avatar: cp.avatar } : {}),
+          verified: verifiedSet.has(c.id),
+          role: roleMap.get(c.id) || 'member',
+        };
+      })
+    : null;
+  return {
+    id: entry.id,
+    name: entry.name,
+    description: entry.description,
+    owner: prof?.nickname || entry.owner,
+    username: prof?.username || entry.username || '',
+    ...(prof?.avatar ? { avatar: prof.avatar } : {}),
+    verified: verifiedSet.has(entry.id),
+    role: roleMap.get(entry.id) || 'member',
+    ...(coSellers ? { coSellers } : {}),
   };
 }
 
 async function browse(store, session, mine) {
   if (mine) requireSellerSession(session);
   const ownId = session ? storeIdFor(session) : null;
-  const [catalog, verified, roleMap] = await Promise.all([
+  const [catalog, verified, roleMap, profileMap] = await Promise.all([
     store.listJson(CATALOG),
     getVerifiedSellers(store),
     getStoreRoleMap(store),
+    getPublicProfileMap(store),
   ]);
-  const stores = catalog
-    .filter((entry) => !entry.storeId && (!mine || entry.id === ownId))
-    .map(({ id, name, description, owner, username }) => ({
-      id,
-      name,
-      description,
-      owner,
-      username,
-      verified: verified.has(id),
-      role: roleMap.get(id) || 'member',
-    }));
+  const allStores = catalog.filter((entry) => !entry.storeId);
+  const managedStoreIds = new Set();
+  if (ownId) {
+    for (const s of allStores) {
+      if (s.id === ownId || (Array.isArray(s.coSellers) && s.coSellers.some((c) => c.id === ownId))) {
+        managedStoreIds.add(s.id);
+      }
+    }
+  }
+  const stores = allStores
+    .filter((entry) => !mine || managedStoreIds.has(entry.id))
+    .map((entry) => presentStore(entry, verified, roleMap, profileMap));
   const posts = catalog
-    .filter((entry) => entry.storeId && (!mine || entry.storeId === ownId))
-    .map((entry) => clientPost(entry, mine ? ownId : null))
+    .filter((entry) => entry.storeId && (!mine || managedStoreIds.has(entry.storeId)))
+    .map((entry) => clientPost(entry, mine ? managedStoreIds : null))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return json({ stores, posts, myStore: stores.find((s) => s.id === ownId) || null });
+  const myStore = stores.find((s) => s.id === ownId) || (mine ? stores[0] || null : null);
+  return json({
+    stores,
+    posts,
+    myStore,
+    ...(mine ? { myStores: stores } : {}),
+  });
 }
 
 async function saveStore(store, session, id, body) {
   if (body.id && body.id !== id) throw new InputError('You can only edit your own store.', 403);
-  // Account sessions can use an email prefix as a fallback. Only publish Discord fields.
+  const existing = await store.getJson(STORE + id);
+  const profile = await store.getJson('profiles/' + id);
+  // Account sessions can use an email prefix as a fallback. Only publish Discord/profile fields.
   const username = session.account ? session.account.discordUsername : session.username;
-  const displayName = session.account ? session.account.discordGlobalName : session.globalName;
+  const displayName = profile?.nickname || (session.account ? session.account.discordGlobalName : session.globalName);
   const shop = {
     id,
     name: text(body.name, 'Store name', 60),
     description: text(body.description ?? '', 'Store description', 500, false),
     owner: displayName || username || 'Seller',
     username: username || '',
+    ...(existing?.coSellers?.length ? { coSellers: existing.coSellers } : {}),
   };
-  const [verified, role] = await Promise.all([isVerifiedSeller(store, id), getStoreRole(store, id)]);
+  const [verifiedSet, roleMap, profileMap] = await Promise.all([
+    getVerifiedSellers(store),
+    getStoreRoleMap(store),
+    getPublicProfileMap(store),
+  ]);
   await store.setJson(STORE + id, shop);
-  return json({ ok: true, store: { ...shop, verified, role } });
+  return json({ ok: true, store: presentStore(shop, verifiedSet, roleMap, profileMap) });
+}
+
+async function manageCoSeller(store, ownerStoreId, body) {
+  const shop = await store.getJson(STORE + ownerStoreId);
+  if (!shop) throw new InputError('Create your store first.', 403);
+  const current = Array.isArray(shop.coSellers) ? shop.coSellers : [];
+
+  let nextCoSellers = current;
+  if (body.action === 'addCoSeller') {
+    if (current.length >= MAX_CO_SELLERS) {
+      throw new InputError(`A store can have up to ${MAX_CO_SELLERS + 1} sellers total (1 owner + ${MAX_CO_SELLERS} co-sellers).`);
+    }
+    const rawHandle = text(body.username, 'Co-seller username', 60).replace(/^@+/, '').toLowerCase();
+    const [accounts, profileMap] = await Promise.all([getAllAccounts(store), getPublicProfileMap(store)]);
+    const targetAcc = accounts.find((acc) => {
+      if (!acc?.id) return false;
+      const p = profileMap.get(storeIdFor({ accountId: acc.id }));
+      return (
+        String(acc.discordUsername || '').toLowerCase() === rawHandle ||
+        String(p?.username || '').toLowerCase() === rawHandle ||
+        String(p?.nickname || '').toLowerCase() === rawHandle
+      );
+    });
+    if (!targetAcc) throw new InputError('No user found with that username.', 404);
+    if (targetAcc.banned || !targetAcc.emailVerified || !targetAcc.discordId) {
+      throw new InputError('Co-sellers must have an active verified account with Discord linked.', 400);
+    }
+    const memberStoreId = storeIdFor({ accountId: targetAcc.id });
+    if (memberStoreId === ownerStoreId) throw new InputError('You are already the owner of this store.');
+    if (current.some((c) => c.id === memberStoreId)) throw new InputError('That user is already a co-seller.');
+    const prof = profileMap.get(memberStoreId);
+    nextCoSellers = [
+      ...current,
+      {
+        id: memberStoreId,
+        name: prof?.nickname || targetAcc.discordGlobalName || targetAcc.discordUsername || 'Seller',
+        username: targetAcc.discordUsername || '',
+      },
+    ];
+  } else if (body.action === 'removeCoSeller') {
+    const memberId = String(body.memberId || '').trim();
+    if (!ID.test(memberId)) throw new InputError('Invalid co-seller ID.');
+    nextCoSellers = current.filter((c) => c.id !== memberId);
+  }
+
+  const updated = {
+    ...shop,
+    ...(nextCoSellers.length ? { coSellers: nextCoSellers } : {}),
+  };
+  if (!nextCoSellers.length) delete updated.coSellers;
+  await store.setJson(STORE + ownerStoreId, updated);
+  const [verifiedSet, roleMap, profileMap] = await Promise.all([
+    getVerifiedSellers(store),
+    getStoreRoleMap(store),
+    getPublicProfileMap(store),
+  ]);
+  return json({ ok: true, store: presentStore(updated, verifiedSet, roleMap, profileMap) });
 }
 
 async function readImage(store, id) {
@@ -176,27 +294,49 @@ function prepareImage(value, previous, uploads) {
 
 async function discardMedia(store, urls) {
   // A cleanup error must not cause the client to republish a successful post.
+  const validUrls = urls.filter((u) => typeof u === 'string' && u.startsWith(IMAGE_URL));
   const results = await Promise.allSettled(
-    urls.map((url) => store.deleteKey(MEDIA + url.slice(IMAGE_URL.length))),
+    validUrls.map((url) => store.deleteKey(MEDIA + url.slice(IMAGE_URL.length))),
   );
   if (results.some((result) => result.status === 'rejected'))
     console.warn('Marketplace image cleanup failed.');
 }
 
-async function changePost(store, storeId, body, mine) {
-  if (!(await store.getJson(STORE + storeId))) throw new InputError('Create your store first.', 403);
+async function canEditStore(store, targetStoreId, actorStoreId) {
+  const shop = await store.getJson(STORE + targetStoreId);
+  if (!shop) return false;
+  if (shop.id === actorStoreId) return true;
+  return Array.isArray(shop.coSellers) && shop.coSellers.some((c) => c.id === actorStoreId);
+}
 
+async function changePost(store, actorStoreId, body, mine) {
   const deleting = body.action === 'deletePost';
   const conflict = () => new InputError('This post has changed. Refresh and try again.', 409);
   let existing = null;
+  let targetStoreId = actorStoreId;
+
   if (deleting || body.id) {
     if (typeof body.id !== 'string' || !ID.test(body.id)) throw new InputError('Invalid post ID.');
     existing = await store.getJson(POST + body.id);
     if (!existing) throw new InputError('This post no longer exists.', 404);
-    if (existing.storeId !== storeId) throw new InputError('You can only change your own posts.', 403);
+    targetStoreId = existing.storeId;
+    if (!(await canEditStore(store, targetStoreId, actorStoreId))) {
+      throw new InputError('You can only change your own posts.', 403);
+    }
     if (body.updatedAt !== undefined && existing.updatedAt !== body.updatedAt) throw conflict();
+  } else {
+    if (typeof body.storeId === 'string' && ID.test(body.storeId)) {
+      if (!(await canEditStore(store, body.storeId, actorStoreId))) {
+        throw new InputError('You can only post in your own or tandem store.', 403);
+      }
+      targetStoreId = body.storeId;
+    } else if (!(await store.getJson(STORE + actorStoreId))) {
+      throw new InputError('Create your store first.', 403);
+    }
   }
-  const previous = existing ? [existing.banner, ...existing.images] : [];
+
+  const prevQrUrls = existing ? (existing.paymentMethods || []).map((m) => m.qrImage).filter(Boolean) : [];
+  const previous = existing ? [existing.banner, ...existing.images, ...prevQrUrls] : [];
   if (deleting) {
     if (!(await store.compareJson(POST + existing.id, existing, null))) throw conflict();
     await discardMedia(store, previous);
@@ -214,13 +354,13 @@ async function changePost(store, storeId, body, mine) {
   const now = new Date(Math.max(Date.now(), (Date.parse(existing?.updatedAt) || 0) + 1)).toISOString();
   const post = {
     id: existing?.id || newId(),
-    storeId,
+    storeId: targetStoreId,
     name: text(body.name, 'Product name', 100),
     price: basePrice,
     stock: amount(body.stock, /^\d+$/, 999999, 'Enter a whole stock count from 0 to 999,999.'),
     description: text(body.description, 'Description', 3000),
     ...(options.length ? { options } : {}),
-    paymentMethods: paymentMethods(body.paymentMethods),
+    paymentMethods: paymentMethods(body.paymentMethods, previous, uploads),
     sales: existing?.sales || [],
     banner: prepareImage(body.banner, previous, uploads),
     images: images.map((value) => prepareImage(value, previous, uploads)),
@@ -246,12 +386,13 @@ async function changePost(store, storeId, body, mine) {
     throw error;
   }
 
-  const keep = new Set([post.banner, ...post.images]);
+  const nextQrUrls = (post.paymentMethods || []).map((m) => m.qrImage).filter(Boolean);
+  const keep = new Set([post.banner, ...post.images, ...nextQrUrls]);
   await discardMedia(
     store,
     previous.filter((url) => !keep.has(url)),
   );
-  return json({ ok: true, post: clientPost(post, mine ? storeId : null) });
+  return json({ ok: true, post: clientPost(post, mine ? new Set([targetStoreId]) : null) });
 }
 
 export async function handleMarketplace(req, store) {
@@ -277,6 +418,8 @@ export async function handleMarketplace(req, store) {
     if (!body || typeof body !== 'object') throw new InputError('Invalid JSON.');
     const storeId = storeIdFor(session);
     if (body.action === 'saveStore') return await saveStore(store, session, storeId, body);
+    if (body.action === 'addCoSeller' || body.action === 'removeCoSeller')
+      return await manageCoSeller(store, storeId, body);
     if (body.action === 'savePost' || body.action === 'deletePost')
       return await changePost(store, storeId, body, mine);
     throw new InputError('Unknown marketplace action.');

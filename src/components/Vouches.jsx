@@ -21,7 +21,13 @@ export function Review({ vouch, showType = false }) {
               )}
             </h2>
             <p className="muted text-xs">
-              {showType ? (vouch.type === 'midman' ? 'Midman' : 'Seller') : vouch.product}
+              {showType
+                ? vouch.type === 'midman'
+                  ? 'Midman'
+                  : vouch.type === 'buyer'
+                    ? 'Buyer'
+                    : 'Seller'
+                : vouch.product}
             </p>
           </div>
         </div>

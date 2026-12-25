@@ -13,6 +13,7 @@ import me from '../netlify/functions/me.mjs';
 import orders from '../netlify/functions/orders.mjs';
 import ownerApp from '../netlify/functions/owner-app.mjs';
 import products from '../netlify/functions/products.mjs';
+import profile from '../netlify/functions/profile.mjs';
 import verifyKey from '../netlify/functions/verify-key.mjs';
 
 const ROUTES = {
@@ -31,6 +32,7 @@ const ROUTES = {
   orders,
   'owner-app': ownerApp,
   products,
+  profile,
   'verify-key': verifyKey,
 };
 

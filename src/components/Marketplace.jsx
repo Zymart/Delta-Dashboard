@@ -2,12 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpDown,
-  BadgeCheck,
   Check,
   ChevronDown,
   Copy,
-  Crown,
-  Headphones,
   ImagePlus,
   LayoutGrid,
   List,
@@ -15,17 +12,24 @@ import {
   Pencil,
   Plus,
   Search,
-  Shield,
   ShoppingBag,
   Store,
   TriangleAlert,
+  Upload,
   UserRoundPlus,
+  Users,
   Trash2,
   X,
 } from 'lucide-react';
 import { request } from '../lib/api';
 import { compressImageFile } from '../lib/imageUtils';
 import Dialog from './Dialog';
+import {
+  CheckBackgroundButton,
+  ProfileAvatar,
+  ProfileTrigger,
+  RoleTitleBadge,
+} from './UserProfileBadge';
 import './marketplace-mobile.css';
 
 const pesos = new Intl.NumberFormat('en-PH', {
@@ -35,55 +39,31 @@ const pesos = new Intl.NumberFormat('en-PH', {
   maximumFractionDigits: 2,
   trailingZeroDisplay: 'stripIfInteger',
 });
-const colors = ['#ff9494', '#a8bcff', '#f2bd73', '#79dec3', '#c49bff', '#f4a3c9'];
-const ROLE_META = {
-  owner: {
-    label: 'Owner',
-    Icon: Crown,
-    className: 'border-amber-400/35 bg-amber-400/15 text-amber-200',
-  },
-  staff: {
-    label: 'Staff',
-    Icon: Shield,
-    className: 'border-rose-400/35 bg-rose-400/15 text-rose-200',
-  },
-  support: {
-    label: 'Support',
-    Icon: Headphones,
-    className: 'border-cyan-400/35 bg-cyan-400/15 text-cyan-200',
-  },
-};
-
 function isTrustedRole(role) {
   return role === 'owner' || role === 'staff' || role === 'support';
 }
 
-function Seller({ store }) {
-  const color = colors[store.owner.charCodeAt(0) % colors.length];
-  const roleBadge = ROLE_META[store.role];
-  return (
+function Seller({ store, interactive = false, showHandle = true }) {
+  const content = (
     <span className="seller flex-wrap">
-      <span className="avatar" style={{ color, background: color + '20' }}>
-        {store.owner[0].toUpperCase()}
-      </span>
-      <span className="truncate">{store.owner}</span>
-      {store.verified && (
-        <span role="img" title="Verified seller" aria-label="Verified seller">
-          <BadgeCheck size={17} className="fill-sky-400 text-[#101115]" aria-hidden="true" />
-        </span>
+      <ProfileAvatar src={store.avatar} name={store.owner} size="sm" />
+      <span className="truncate font-medium text-white">{store.owner}</span>
+      {showHandle && store.username && (
+        <span className="muted truncate font-mono text-[11px]">@{store.username}</span>
       )}
-      {roleBadge && (
-        <span
-          className={
-            'inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold leading-none ' +
-            roleBadge.className
-          }
-        >
-          <roleBadge.Icon size={11} aria-hidden="true" />
-          {roleBadge.label}
+      <RoleTitleBadge role={store.role} verified={store.verified} />
+      {store.coSellers?.length > 0 && (
+        <span className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/[0.05] px-1.5 py-0.5 text-[10px] font-medium text-zinc-300">
+          <Users size={10} />+{store.coSellers.length}
         </span>
       )}
     </span>
+  );
+  if (!interactive) return content;
+  return (
+    <ProfileTrigger profileId={store.id} name={store.owner} title="Seller background">
+      {content}
+    </ProfileTrigger>
   );
 }
 
@@ -165,9 +145,120 @@ async function prepare(file) {
   throw Error('Choose a smaller image.');
 }
 
+function TandemManager({ store, save, close }) {
+  const [username, setUsername] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const coSellers = store?.coSellers || [];
+  const totalSellers = 1 + coSellers.length;
+
+  async function add(e) {
+    e.preventDefault();
+    if (!username.trim() || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await save({ action: 'addCoSeller', username: username.trim() }, { keepOpen: true });
+      setUsername('');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(memberId) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await save({ action: 'removeCoSeller', memberId }, { keepOpen: true });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog title={`Tandem Sellers (${totalSellers} / 5)`} close={close} busy={busy}>
+      <div className="editor space-y-4">
+        <p className="muted text-xs leading-5">
+          Add up to 4 co-sellers (5 sellers total) to manage posts and join buyer chats together in your store.
+        </p>
+        <div className="divide-y divide-white/10 rounded-xl border border-white/10 bg-black/15">
+          <div className="bar p-3">
+            <span className="flex min-w-0 items-center gap-2">
+              <ProfileAvatar src={store.avatar} name={store.owner} size="sm" />
+              <span className="truncate font-semibold text-white">{store.owner}</span>
+              {store.username && <span className="muted font-mono text-xs">@{store.username}</span>}
+            </span>
+            <span className="rounded-md bg-amber-400/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
+              Main Owner
+            </span>
+          </div>
+          {coSellers.map((c) => (
+            <div className="bar p-3" key={c.id}>
+              <span className="flex min-w-0 items-center gap-2">
+                <ProfileAvatar src={c.avatar} name={c.name} size="sm" />
+                <span className="truncate font-medium text-white">{c.name}</span>
+                {c.username && <span className="muted font-mono text-xs">@{c.username}</span>}
+                <RoleTitleBadge role={c.role} verified={c.verified} />
+              </span>
+              <button
+                type="button"
+                className="btn plain error !min-h-8 !px-2 text-xs"
+                disabled={busy}
+                onClick={() => remove(c.id)}
+              >
+                <Trash2 size={14} />
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
+
+        {coSellers.length < 4 && (
+          <form className="flex flex-wrap items-end gap-2" onSubmit={add}>
+            <label className="min-w-0 flex-1">
+              Add co-seller by username
+              <input
+                className="field"
+                placeholder="@username"
+                maxLength={60}
+                required
+                disabled={busy}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+              />
+            </label>
+            <button type="submit" className="btn primary" disabled={busy || !username.trim()}>
+              <Plus size={15} />
+              {busy ? 'Adding…' : 'Add'}
+            </button>
+          </form>
+        )}
+
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        <div className="form-actions">
+          <button type="button" className="btn" onClick={close} disabled={busy}>
+            Done
+          </button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
 function PaymentMethods({ methods, onChange }) {
   const addInput = useRef(null);
   const previousCount = useRef(methods.length);
+  const [qrBusy, setQrBusy] = useState(-1);
+  const [qrError, setQrError] = useState('');
   useEffect(() => {
     if (methods.length > previousCount.current) {
       addInput.current?.focus();
@@ -175,8 +266,24 @@ function PaymentMethods({ methods, onChange }) {
     }
     previousCount.current = methods.length;
   }, [methods.length]);
-  const update = (index, field, value) =>
-    onChange(methods.map((method, i) => (index === i ? { ...method, [field]: value } : method)));
+  const update = (index, patch) =>
+    onChange(methods.map((method, i) => (index === i ? { ...method, ...patch } : method)));
+
+  async function pickQr(index, event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setQrError('');
+    setQrBusy(index);
+    try {
+      const dataUrl = await prepare(file);
+      update(index, { qrImage: dataUrl });
+    } catch (err) {
+      setQrError(err.message);
+    } finally {
+      setQrBusy(-1);
+    }
+  }
 
   return (
     <fieldset className="market-methods min-w-0 border-t border-white/10 pt-4">
@@ -186,62 +293,115 @@ function PaymentMethods({ methods, onChange }) {
           <button
             type="button"
             className="link min-h-9"
-            onClick={() => onChange([...methods, { label: '', details: '' }])}
+            onClick={() => onChange([...methods, { label: '', mode: 'both', details: '', qrImage: '' }])}
           >
             <Plus size={16} /> Add method
           </button>
         )}
       </div>
       <p className="muted text-xs leading-5">
-        Only method names are public. Transfer details appear in the private deal chat.
+        Only method names are public. QR codes and transfer details appear only in the private deal chat.
       </p>
       <datalist id="payment-options">
         {['GCash', 'Maya', 'PayPal', 'Bank transfer'].map((label) => (
           <option key={label} value={label} />
         ))}
       </datalist>
-      {methods.map((method, index) => (
-        <div key={index} className="market-method mt-3 flex items-start gap-2">
-          <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[1fr_2fr] sm:gap-3">
-            <label>
-              Method {index + 1}
-              <input
-                ref={index === methods.length - 1 ? addInput : null}
-                className="field"
-                list="payment-options"
-                placeholder="e.g. GCash"
-                autoComplete="off"
-                maxLength={60}
-                required
-                value={method.label}
-                onChange={(e) => update(index, 'label', e.target.value)}
-              />
-            </label>
-            <label>
-              Transfer details <span className="muted">(optional)</span>
-              <textarea
-                className="field"
-                rows={1}
-                autoComplete="off"
-                placeholder="Account or instructions"
-                maxLength={500}
-                value={method.details || ''}
-                onChange={(e) => update(index, 'details', e.target.value)}
-              />
-            </label>
+      {qrError && (
+        <p role="alert" className="error mt-2 text-xs">
+          {qrError}
+        </p>
+      )}
+      {methods.map((method, index) => {
+        const mode = method.mode || (method.qrImage ? 'both' : 'both');
+        return (
+          <div key={index} className="market-method mt-3 space-y-2.5 rounded-xl border border-white/10 bg-black/15 p-3">
+            <div className="flex items-start gap-2">
+              <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[1.4fr_1fr] sm:gap-3">
+                <label>
+                  Method {index + 1}
+                  <input
+                    ref={index === methods.length - 1 ? addInput : null}
+                    className="field"
+                    list="payment-options"
+                    placeholder="e.g. GCash"
+                    autoComplete="off"
+                    maxLength={60}
+                    required
+                    value={method.label}
+                    onChange={(e) => update(index, { label: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Display
+                  <select
+                    className="field"
+                    value={mode}
+                    onChange={(e) => update(index, { mode: e.target.value })}
+                  >
+                    <option value="both">QR + details</option>
+                    <option value="qr">QR only</option>
+                    <option value="details">Details only</option>
+                  </select>
+                </label>
+              </div>
+              {methods.length > 1 && (
+                <button
+                  type="button"
+                  aria-label={'Remove payment method ' + (index + 1)}
+                  className="icon-btn mt-7"
+                  onClick={() => onChange(methods.filter((_, i) => i !== index))}
+                >
+                  <X size={17} />
+                </button>
+              )}
+            </div>
+            {mode !== 'qr' && (
+              <label>
+                Transfer details / Number <span className="muted">(optional)</span>
+                <textarea
+                  className="field"
+                  rows={1}
+                  autoComplete="off"
+                  placeholder="Account number, name, or instructions"
+                  maxLength={500}
+                  value={method.details || ''}
+                  onChange={(e) => update(index, { details: e.target.value })}
+                />
+              </label>
+            )}
+            {mode !== 'details' && (
+              <div className="space-y-2">
+                <label className="flex min-h-16 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-white/20 bg-black/20 p-2.5 text-xs hover:border-white/40">
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="sr-only"
+                    disabled={qrBusy === index}
+                    onChange={(e) => pickQr(index, e)}
+                  />
+                  {method.qrImage && (
+                    <img src={method.qrImage} alt="QR preview" className="max-h-32 rounded-lg bg-white p-1.5" />
+                  )}
+                  <span className="inline-flex items-center gap-1.5">
+                    <Upload size={14} />
+                    {qrBusy === index ? 'Processing QR…' : method.qrImage ? 'Replace QR code' : 'Upload QR code'}
+                  </span>
+                </label>
+                {method.qrImage && (
+                  <button
+                    type="button"
+                    className="link text-xs text-rose-300"
+                    onClick={() => update(index, { qrImage: '' })}
+                  >
+                    Remove QR image
+                  </button>
+                )}
+              </div>
+            )}
           </div>
-          {methods.length > 1 && (
-            <button
-              type="button"
-              aria-label={'Remove payment method ' + (index + 1)}
-              className="icon-btn mt-7"
-              onClick={() => onChange(methods.filter((_, i) => i !== index))}
-            >
-              <X size={17} />
-            </button>
-          )}
-        </div>
-      ))}
+        );
+      })}
     </fieldset>
   );
 }
@@ -339,13 +499,15 @@ function PostChoices({ options, onChange }) {
   );
 }
 
-function PostForm({ post, save, cancel }) {
+function PostForm({ post, storeId, save, cancel }) {
   const [banner, setBanner] = useState(post?.banner || '');
   const [images, setImages] = useState(post?.images || []);
   const [price, setPrice] = useState(post?.price ?? '');
   const [options, setOptions] = useState(post?.options?.length ? post.options : []);
   const [methods, setMethods] = useState(
-    post?.paymentMethods?.length ? post.paymentMethods : [{ label: '', details: '' }],
+    post?.paymentMethods?.length
+      ? post.paymentMethods
+      : [{ label: '', mode: 'both', details: '', qrImage: '' }],
   );
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -401,6 +563,7 @@ function PostForm({ post, save, cancel }) {
           : {
               action: 'savePost',
               id: post?.id,
+              storeId: post?.storeId || storeId,
               updatedAt: post?.updatedAt,
               ...fields,
               price: hasChoices && minChoicePrice != null ? minChoicePrice : Number(price),
@@ -408,7 +571,12 @@ function PostForm({ post, save, cancel }) {
               banner,
               images,
               options: options.map((o) => ({ label: o.label, price: Number(o.price) })),
-              paymentMethods: methods,
+              paymentMethods: methods.map((m) => ({
+                label: m.label,
+                mode: m.mode || 'both',
+                details: m.mode === 'qr' ? '' : m.details || '',
+                ...(m.mode !== 'details' && m.qrImage ? { qrImage: m.qrImage } : {}),
+              })),
             },
       );
     } catch (err) {
@@ -827,24 +995,52 @@ function Details({ post, store, close, visit, edit, buy, authenticated }) {
               {edit ? 'Add a payment method to enable purchases.' : 'No payment methods yet.'}
             </p>
           )}
-          <div className="bar border-t border-white/10 pt-4">
-            <Seller store={store} />
-            {store.username && (
-              <button
-                className="btn min-w-0"
-                title="Copy Discord username"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(store.username);
-                    setCopied(true);
-                  } catch {
-                    setCopied(false);
-                  }
-                }}
-              >
-                <span className="truncate">@{store.username}</span>
-                {copied ? <Check size={14} /> : <Copy size={14} />}
-              </button>
+          <div className="space-y-3 border-t border-white/10 pt-4">
+            <div className="bar">
+              <Seller store={store} interactive />
+              <div className="flex flex-wrap gap-2">
+                <CheckBackgroundButton
+                  profileId={store.id}
+                  label="Check seller background"
+                  className="btn !py-1.5 text-xs"
+                />
+                {store.username && (
+                  <button
+                    className="btn min-w-0 !py-1.5 text-xs"
+                    title="Copy Discord username"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(store.username);
+                        setCopied(true);
+                      } catch {
+                        setCopied(false);
+                      }
+                    }}
+                  >
+                    <span className="truncate">@{store.username}</span>
+                    {copied ? <Check size={14} /> : <Copy size={14} />}
+                  </button>
+                )}
+              </div>
+            </div>
+            {store.coSellers?.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="muted">Tandem sellers:</span>
+                {store.coSellers.map((c) => (
+                  <ProfileTrigger
+                    key={c.id}
+                    profileId={c.id}
+                    name={c.name}
+                    title="Co-seller background"
+                    className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1"
+                  >
+                    <ProfileAvatar src={c.avatar} name={c.name} size="sm" />
+                    <span className="text-white">{c.name}</span>
+                    {c.username && <span className="muted font-mono">@{c.username}</span>}
+                    <RoleTitleBadge role={c.role} verified={c.verified} />
+                  </ProfileTrigger>
+                ))}
+              </div>
             )}
           </div>
           <div className="bar market-detail-actions">
@@ -885,12 +1081,13 @@ export default function Marketplace(props) {
   return <Catalog key={props.mine ? 'mine' : 'public'} {...props} />;
 }
 
-function Catalog({ mine, authenticated, navigate, onDeal }) {
+function Catalog({ mine, embedded = false, authenticated, currentProfileId = '', navigate, onDeal }) {
   const endpoint = mine ? 'marketplace?mine=1' : 'marketplace';
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [modal, open] = useState(null);
   const [storeId, visit] = useState('');
+  const [activeManagedId, setActiveManagedId] = useState('');
   const [query, search] = useState('');
   const [available, filter] = useState(false);
   const [sort, order] = useState('Newest');
@@ -924,19 +1121,28 @@ function Catalog({ mine, authenticated, navigate, onDeal }) {
     filter(false);
     order('Newest');
   }
-  async function save(payload) {
+  async function save(payload, opts = {}) {
     const { store, post } = await request(endpoint, payload);
     version.current++;
     setData((prev) => {
-      if (store)
-        return { ...prev, myStore: store, stores: [store, ...prev.stores.filter((s) => s.id !== store.id)] };
+      if (store) {
+        const nextStores = [store, ...prev.stores.filter((s) => s.id !== store.id)];
+        return {
+          ...prev,
+          myStore: prev.myStore?.id === store.id || !prev.myStore ? store : prev.myStore,
+          stores: nextStores,
+          ...(prev.myStores ? { myStores: nextStores } : {}),
+        };
+      }
       const posts = prev.posts.filter((p) => p.id !== payload.id);
       return { ...prev, posts: post ? [post, ...posts] : posts };
     });
-    open(null);
-    reset();
+    if (!opts.keepOpen) {
+      open(null);
+      reset();
+    }
     setError('');
-    if (!mine) navigate('/my-store');
+    if (!mine && !opts.keepOpen) navigate('/my-store');
     load();
   }
   const close = () => open(null);
@@ -956,15 +1162,20 @@ function Catalog({ mine, authenticated, navigate, onDeal }) {
       </div>
     );
   const { myStore, stores, posts } = data;
+  const managedStores = mine ? data.myStores || stores : myStore ? [myStore] : [];
   const byId = new Map(stores.map((s) => [s.id, s]));
-  const store = mine ? myStore : byId.get(storeId);
+  const activeMineStore =
+    mine && managedStores.length
+      ? managedStores.find((s) => s.id === activeManagedId) || myStore || managedStores[0]
+      : myStore;
+  const store = mine ? activeMineStore : byId.get(storeId);
   const newPost = () => open({ type: 'post' });
-  if (mine && !myStore)
+  if (mine && !activeMineStore)
     return (
       <>
         <h1 className="page-title">Create store</h1>
         <div className="relife-card max-w-lg rounded-2xl">
-          <StoreForm save={save} cancel={() => navigate('/marketplace')} />
+          <StoreForm save={save} cancel={() => navigate('/products')} />
         </div>
       </>
     );
@@ -975,12 +1186,28 @@ function Catalog({ mine, authenticated, navigate, onDeal }) {
       seller &&
       (!store || p.storeId === store.id) &&
       (!available || p.stock > 0) &&
-      [p.name, seller.name, seller.owner, seller.username].some((v) => v.toLowerCase().includes(term))
+      [
+        p.name,
+        seller.name,
+        seller.owner,
+        seller.username,
+        ...(seller.coSellers || []).flatMap((c) => [c.name, c.username]),
+      ].some((v) => String(v || '').toLowerCase().includes(term))
     );
   });
   if (sort !== 'Newest') visible.sort((a, b) => (sort === 'Price ↑' ? a.price - b.price : b.price - a.price));
   const selected = modal?.post;
-  const manage = store && store.id === myStore?.id;
+  const canManageStore = (s) =>
+    Boolean(
+      s &&
+        ((mine && managedStores.some((m) => m.id === s.id)) ||
+          s.id === myStore?.id ||
+          (currentProfileId && (s.id === currentProfileId || s.coSellers?.some((c) => c.id === currentProfileId)))),
+    );
+  const manage = canManageStore(store);
+  const isMainStoreOwner = Boolean(
+    store && ((mine && store.id === myStore?.id && (!currentProfileId || store.id === currentProfileId)) || (currentProfileId && store.id === currentProfileId)),
+  );
   return (
     <>
       {store && !mine && (
@@ -995,17 +1222,42 @@ function Catalog({ mine, authenticated, navigate, onDeal }) {
           Marketplace
         </button>
       )}
+      {mine && managedStores.length > 1 && (
+        <div className="mb-3 flex flex-wrap gap-2">
+          {managedStores.map((ms) => (
+            <button
+              key={ms.id}
+              type="button"
+              className={store?.id === ms.id ? 'btn primary' : 'btn'}
+              onClick={() => setActiveManagedId(ms.id)}
+            >
+              <Store size={15} />
+              {ms.name}
+            </button>
+          ))}
+        </div>
+      )}
       <div className={'bar market-heading' + (manage ? ' managing' : '')}>
-        <h1 className="page-title">{store?.name || 'Marketplace'}</h1>
+        {embedded && !store ? (
+          <h2 className="text-lg font-semibold tracking-tight text-white">Community Marketplace</h2>
+        ) : (
+          <h1 className="page-title">{store?.name || 'Marketplace'}</h1>
+        )}
         <div className="flex flex-wrap gap-2">
-          {manage && (
+          {isMainStoreOwner && (
+            <button className="btn" onClick={() => open({ type: 'tandem' })}>
+              <Users size={16} />
+              Tandem ({1 + (store.coSellers?.length || 0)}/5)
+            </button>
+          )}
+          {isMainStoreOwner && (
             <button className="btn" onClick={() => open({ type: 'store' })}>
               <Pencil size={16} />
               Edit store
             </button>
           )}
           {(!store || manage) &&
-            (myStore ? (
+            (myStore || (mine && activeMineStore) ? (
               <button className="btn primary" onClick={newPost}>
                 <Plus size={18} />
                 New post
@@ -1025,7 +1277,33 @@ function Catalog({ mine, authenticated, navigate, onDeal }) {
       </div>
       {store && (
         <div className="space-y-3">
-          <Seller store={store} />
+          <div className="bar">
+            <Seller store={store} interactive />
+            <CheckBackgroundButton
+              profileId={store.id}
+              label="Check seller background"
+              className="btn !py-1.5 text-xs"
+            />
+          </div>
+          {store.coSellers?.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="muted">Co-sellers:</span>
+              {store.coSellers.map((c) => (
+                <ProfileTrigger
+                  key={c.id}
+                  profileId={c.id}
+                  name={c.name}
+                  title="Co-seller background"
+                  className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1"
+                >
+                  <ProfileAvatar src={c.avatar} name={c.name} size="sm" />
+                  <span className="text-white">{c.name}</span>
+                  {c.username && <span className="muted font-mono">@{c.username}</span>}
+                  <RoleTitleBadge role={c.role} verified={c.verified} />
+                </ProfileTrigger>
+              ))}
+            </div>
+          )}
           {store.description && (
             <p className="whitespace-pre-wrap text-sm text-zinc-300">{store.description}</p>
           )}
@@ -1137,16 +1415,19 @@ function Catalog({ mine, authenticated, navigate, onDeal }) {
       )}
       {modal?.type === 'store' && (
         <Dialog title="Edit store" close={close}>
-          <StoreForm store={myStore} cancel={close} save={save} />
+          <StoreForm store={store || myStore} cancel={close} save={save} />
         </Dialog>
+      )}
+      {modal?.type === 'tandem' && store && (
+        <TandemManager store={store} save={save} close={close} />
       )}
       {modal?.type === 'post' &&
         (selected && !mine ? (
           <PrivateEditor id={selected.id} cancel={close} save={save} />
         ) : (
-          <PostForm post={selected} cancel={close} save={save} />
+          <PostForm post={selected} storeId={store?.id || myStore?.id} cancel={close} save={save} />
         ))}
-      {modal?.type === 'buy' && authenticated && myStore?.id !== selected.storeId && (
+      {modal?.type === 'buy' && authenticated && !canManageStore(byId.get(selected.storeId)) && (
         <Buy
           post={selected}
           store={byId.get(selected.storeId)}
@@ -1164,7 +1445,7 @@ function Catalog({ mine, authenticated, navigate, onDeal }) {
           buy={(optionIndex = 0) =>
             authenticated
               ? open({ type: 'buy', post: selected, optionIndex })
-              : navigate('/login?next=/marketplace')
+              : navigate('/login?next=/products')
           }
           visit={() => {
             close();
@@ -1172,7 +1453,7 @@ function Catalog({ mine, authenticated, navigate, onDeal }) {
             visit(selected.storeId);
             window.scrollTo(0, 0);
           }}
-          edit={myStore?.id === selected.storeId ? () => open({ type: 'post', post: selected }) : null}
+          edit={canManageStore(byId.get(selected.storeId)) ? () => open({ type: 'post', post: selected }) : null}
         />
       )}
     </>

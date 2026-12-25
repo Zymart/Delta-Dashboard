@@ -7,7 +7,25 @@ import { getLicenseStore } from './lib/store.mjs';
 const POST = 'marketplace/catalog/posts/';
 const SHOP = 'marketplace/catalog/stores/';
 const DEAL = 'marketplace/deals/';
+const DEAL_MEDIA = 'marketplace/deal-media/';
 const validId = /^[a-f0-9]{32}$/;
+const MAX_ATTACHMENT_BYTES = 3_200_000;
+const ALLOWED_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'application/pdf',
+  'text/plain',
+  'application/zip',
+  'application/x-zip-compressed',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/octet-stream',
+]);
 const now = () => new Date().toISOString();
 
 class DealError extends Error {
@@ -30,7 +48,9 @@ function roleOf(deal, actor) {
     return null;
   }
   if (deal.buyer.id === actor.id) return 'buyer';
-  if (deal.seller.id === actor.id) return 'seller';
+  if (deal.seller.id === actor.id || (Array.isArray(deal.coSellerIds) && deal.coSellerIds.includes(actor.id))) {
+    return 'seller';
+  }
   if (deal.midman?.id === actor.id && actor.canClaim) return 'midman';
   if (actor.owner) return 'owner';
   if (deal.status === 'waiting' && actor.canClaim) return 'staff';
@@ -52,8 +72,12 @@ function allowed(deal, role) {
       return moderator ? ['message', 'complete', 'cancel'] : ['message'];
     case 'settling':
       return moderator ? ['complete'] : [];
-    case 'completed':
-      return role === 'buyer' ? ['message', 'vouch'] : ['message'];
+    case 'completed': {
+      const list = ['message'];
+      if (role === 'buyer' && !deal.buyerVouched) list.push('vouch');
+      if (role === 'seller' && !deal.sellerVouched) list.push('vouch');
+      return list;
+    }
     case 'vouched':
       return moderator ? ['close'] : [];
     default:
@@ -74,8 +98,13 @@ function present(deal, actor, detail = false) {
     updatedAt,
     status: status === 'settling' ? 'active' : status,
     buyer: deal.buyer.name,
+    buyerId: deal.buyer.id,
     seller: deal.seller.name,
+    sellerId: deal.seller.id,
     midman: deal.midman?.name || '',
+    midmanId: deal.midman?.id || '',
+    buyerVouched: Boolean(deal.buyerVouched),
+    sellerVouched: Boolean(deal.sellerVouched),
     role,
     actions: allowed(deal, role),
     ...(deal.kind ? { kind: deal.kind } : {}),
@@ -84,7 +113,11 @@ function present(deal, actor, detail = false) {
     ...(deal.optionLabel ? { optionLabel: deal.optionLabel } : {}),
   };
   if (detail) {
-    result.messages = deal.messages.map(({ author, ...m }) => ({ ...m, mine: author === actor.id }));
+    result.messages = deal.messages.map(({ author, ...m }) => ({
+      ...m,
+      mine: author === actor.id,
+      ...(validId.test(author || '') ? { profileId: author } : {}),
+    }));
     if (!['waiting', 'closed', 'cancelled'].includes(status)) result.payment = deal.payment;
     result.vouches = deal.vouches;
   }
@@ -95,7 +128,12 @@ async function buy(store, actor, body) {
   const postId = requireId(body.postId);
   const post = await store.getJson(POST + postId);
   if (!post) throw new DealError('This listing is no longer available.', 404);
-  if (post.storeId === actor.id) throw new DealError('You cannot buy your own listing.', 403);
+  const [shop, history] = await Promise.all([store.getJson(SHOP + post.storeId), store.listJson(DEAL)]);
+  if (!shop) throw new DealError('Store unavailable.', 404);
+  const coSellerIds = Array.isArray(shop.coSellers) ? shop.coSellers.map((c) => c.id) : [];
+  if (post.storeId === actor.id || coSellerIds.includes(actor.id)) {
+    throw new DealError('You cannot buy your own listing.', 403);
+  }
   const { quantity, methodIndex, midman, optionIndex } = body;
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > post.stock)
     throw new DealError('Check available stock.', 409);
@@ -118,8 +156,6 @@ async function buy(store, actor, body) {
   const trustedRole = isTrustedStoreRole(sellerRole);
   if (!midman && !verified && !trustedRole)
     throw new DealError('This seller is not verified. Call a midman.', 403);
-  const [shop, history] = await Promise.all([store.getJson(SHOP + post.storeId), store.listJson(DEAL)]);
-  if (!shop) throw new DealError('Store unavailable.', 404);
   const previous = history.filter((d) => d.buyer.id === actor.id && d.postId === postId);
   const open = previous.find((d) => !['closed', 'cancelled', 'vouched'].includes(d.status));
   if (open) throw new DealError('You already have a transaction for this listing. Open Transactions.', 409);
@@ -135,11 +171,14 @@ async function buy(store, actor, body) {
     quantity,
     price: selectedOption ? selectedOption.price : post.price,
     payment: post.paymentMethods[methodIndex],
-    buyer: { id: actor.id, name: actor.name },
+    buyer: { id: actor.id, name: actor.name, username: actor.username || '' },
     seller: { id: shop.id, name: shop.owner, username: shop.username || '' },
+    ...(coSellerIds.length ? { coSellerIds } : {}),
     mediated: effectiveMidman,
     midman: null,
     status: effectiveMidman ? 'waiting' : 'active',
+    buyerVouched: false,
+    sellerVouched: false,
     createdAt,
     updatedAt: createdAt,
     messages: [],
@@ -150,22 +189,71 @@ async function buy(store, actor, body) {
   return deal;
 }
 
-function review(deal, body, type) {
+function review(deal, actor, body, type) {
   const rating = body[type]?.rating;
   const text = body[type]?.text ?? '';
   if (!Number.isInteger(rating) || rating < 1 || rating > 5 || typeof text !== 'string' || text.length > 500)
     throw new DealError('Choose 1–5 stars and up to 500 characters per vouch.');
+  const target = deal[type];
   return {
     id: randomCode(12).toLowerCase(),
     type,
-    recipient: deal[type].name,
-    recipientUsername: deal[type].username || '',
-    author: deal.buyer.name,
+    recipientId: target.id,
+    recipient: target.name,
+    recipientUsername: target.username || '',
+    author: actor.name,
+    authorId: actor.id,
     product: deal.name,
     rating,
     text: text.trim(),
     createdAt: now(),
   };
+}
+
+function parseAttachment(raw) {
+  if (!raw || typeof raw !== 'object') throw new DealError('Invalid attachment.');
+  const dataUrl = typeof raw.dataUrl === 'string' ? raw.dataUrl : '';
+  const match = /^data:([a-z0-9.+\-\/]+);base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl);
+  if (!match) throw new DealError('Unsupported attachment format.');
+  const mime = match[1].toLowerCase();
+  if (!ALLOWED_MIMES.has(mime)) {
+    throw new DealError('Unsupported file type. Attach photos, videos, PDF, TXT, DOC, or ZIP.');
+  }
+  const base64 = match[2].replace(/\s+/g, '');
+  const buffer = Buffer.from(base64, 'base64');
+  if (!buffer.length || buffer.length > MAX_ATTACHMENT_BYTES) {
+    throw new DealError('Attachments must be 3 MB or smaller.');
+  }
+  const rawName = typeof raw.name === 'string' ? raw.name.replace(/[\0\r\n\\/]/g, '').trim() : '';
+  const name = rawName.slice(0, 100) || (mime.startsWith('image/') ? 'photo' : mime.startsWith('video/') ? 'video' : 'file');
+  return { name, mime, size: buffer.length, base64: buffer.toString('base64') };
+}
+
+async function deleteDealMedia(store, messages) {
+  const ids = (messages || [])
+    .map((m) => m?.attachment?.id)
+    .filter((id) => typeof id === 'string' && validId.test(id));
+  if (!ids.length) return;
+  await Promise.allSettled(ids.map((id) => store.deleteKey(DEAL_MEDIA + id)));
+}
+
+async function readDealMedia(store, actor, dealId, mediaId) {
+  const deal = await store.getJson(DEAL + requireId(dealId));
+  if (!deal || !roleOf(deal, actor)) throw new DealError('Attachment unavailable.', 404);
+  if (!validId.test(mediaId)) throw new DealError('Attachment not found.', 404);
+  const file = await store.getJson(DEAL_MEDIA + mediaId);
+  if (!file || file.dealId !== deal.id) throw new DealError('Attachment not found.', 404);
+  const inline = file.mime.startsWith('image/') || file.mime.startsWith('video/');
+  const safeName = String(file.name || 'file').replace(/"/g, '');
+  return new Response(Buffer.from(file.base64, 'base64'), {
+    headers: {
+      'content-type': file.mime,
+      'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${safeName}"`,
+      'cache-control': 'private, max-age=600',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'; sandbox",
+    },
+  });
 }
 
 async function update(store, deal, changes) {
@@ -220,36 +308,77 @@ async function change(store, actor, body) {
           midman: { id: actor.id, name: actor.name, username: actor.username },
         });
       case 'cancel':
-      case 'close':
-        return update(store, deal, {
+      case 'close': {
+        const previousMessages = deal.messages;
+        const closed = await update(store, deal, {
           status: body.action === 'close' ? 'closed' : 'cancelled',
           messages: [],
           payment: null,
         });
+        await deleteDealMedia(store, previousMessages);
+        return closed;
+      }
       case 'complete':
         return complete(store, deal);
       case 'vouch': {
         if (!deal.midman && body.midman) throw new DealError('No midman for this transaction.');
-        const vouches = (deal.midman ? ['midman', 'seller'] : ['seller']).map((type) =>
-          review(deal, body, type),
-        );
-        return update(store, deal, { status: 'vouched', vouches });
+        const recipients =
+          role === 'buyer'
+            ? deal.midman
+              ? ['midman', 'seller']
+              : ['seller']
+            : deal.midman
+              ? ['midman', 'buyer']
+              : ['buyer'];
+        const added = recipients.map((type) => review(deal, actor, body, type));
+        const nextBuyerVouched = Boolean(deal.buyerVouched || role === 'buyer');
+        const nextSellerVouched = Boolean(deal.sellerVouched || role === 'seller');
+        const allVouched = nextBuyerVouched && nextSellerVouched;
+        return update(store, deal, {
+          status: allVouched ? 'vouched' : 'completed',
+          buyerVouched: nextBuyerVouched,
+          sellerVouched: nextSellerVouched,
+          vouches: [...(deal.vouches || []), ...added],
+        });
       }
       case 'message': {
-        if (typeof body.text !== 'string' || !body.text.trim() || body.text.length > 1000)
-          throw new DealError('Enter a message up to 1,000 characters.');
+        const text = typeof body.text === 'string' ? body.text.trim() : '';
+        const hasAttachment = body.attachment != null;
+        if (!text && !hasAttachment) throw new DealError('Enter a message or attach a file.');
+        if (text.length > 1000) throw new DealError('Enter a message up to 1,000 characters.');
         if (deal.messages.length >= 300) throw new DealError('Chat limit reached.', 409);
+
+        let attachmentMeta = null;
+        let uploadedMediaId = '';
+        if (hasAttachment) {
+          const parsed = parseAttachment(body.attachment);
+          uploadedMediaId = randomCode(16).toLowerCase();
+          await store.setJson(DEAL_MEDIA + uploadedMediaId, {
+            dealId: deal.id,
+            ...parsed,
+          });
+          attachmentMeta = {
+            id: uploadedMediaId,
+            name: parsed.name,
+            mime: parsed.mime,
+            size: parsed.size,
+            url: `/api/deals?media=${uploadedMediaId}&deal=${deal.id}`,
+          };
+        }
+
         const message = {
           id: randomCode(10),
           name: actor.name,
           role,
           author: actor.id,
-          text: body.text.trim(),
+          text,
+          ...(attachmentMeta ? { attachment: attachmentMeta } : {}),
           createdAt: now(),
         };
         try {
           return await update(store, deal, { messages: [...deal.messages, message] });
         } catch (err) {
+          if (uploadedMediaId) await store.deleteKey(DEAL_MEDIA + uploadedMediaId).catch(() => {});
           if (err.status !== 409) throw err;
         }
         break;
@@ -264,17 +393,22 @@ export async function handleDeals(req, store) {
     const query = new URL(req.url).searchParams;
     if (req.method === 'GET' && query.get('vouches') === '1') {
       const all = await store.listJson(DEAL);
-      return json({ vouches: all.flatMap((d) => d.vouches) });
+      return json({ vouches: all.flatMap((d) => d.vouches || []) });
     }
     const session = await resolveVerifiedSession(req, store);
     if (!session) throw new DealError('Sign in to use transactions.', 401);
     if (!session.isOwner && (!session.emailVerified || !session.discordConnected))
       throw new DealError('Verify your email and link Discord first.', 403);
-    const access = await getAccess(store, session);
+    const actorId = storeIdFor(session);
+    const [access, customProfile] = await Promise.all([
+      getAccess(store, session),
+      store.getJson('profiles/' + actorId),
+    ]);
     const username = session.account ? session.account.discordUsername : session.username;
-    const displayName = session.account ? session.account.discordGlobalName : session.globalName;
+    const displayName =
+      customProfile?.nickname || (session.account ? session.account.discordGlobalName : session.globalName);
     const actor = {
-      id: storeIdFor(session),
+      id: actorId,
       owner: access.isOwner,
       canClaim: access.permissions.includes('midman'),
       canManageOrders: access.permissions.includes('orders'),
@@ -282,6 +416,9 @@ export async function handleDeals(req, store) {
       username: username || '',
     };
     if (req.method === 'GET') {
+      if (query.has('media') && query.has('deal')) {
+        return await readDealMedia(store, actor, query.get('deal'), query.get('media'));
+      }
       if (query.has('id')) {
         const record = await store.getJson(DEAL + requireId(query.get('id')));
         const deal = record && present(record, actor, true);
