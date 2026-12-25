@@ -3,6 +3,7 @@ import { json, resolveVerifiedSession } from './lib/http.mjs';
 import { storeIdFor } from './lib/identity.mjs';
 import { getAccess, getStoreRole, isTrustedStoreRole, isVerifiedSeller } from './lib/roles.mjs';
 import { getLicenseStore } from './lib/store.mjs';
+import { getPublicProfileMap } from './profile.mjs';
 
 const POST = 'marketplace/catalog/posts/';
 const SHOP = 'marketplace/catalog/stores/';
@@ -85,10 +86,13 @@ function allowed(deal, role) {
   }
 }
 
-function present(deal, actor, detail = false) {
+function present(deal, actor, detail = false, profileMap = null) {
   const role = roleOf(deal, actor);
   if (!role) return null;
   const { id, name, quantity, price, createdAt, updatedAt, status } = deal;
+  const buyerProf = profileMap?.get(deal.buyer.id);
+  const sellerProf = profileMap?.get(deal.seller.id);
+  const midmanProf = deal.midman?.id ? profileMap?.get(deal.midman.id) : null;
   const result = {
     id,
     name,
@@ -97,12 +101,17 @@ function present(deal, actor, detail = false) {
     createdAt,
     updatedAt,
     status: status === 'settling' ? 'active' : status,
-    buyer: deal.buyer.name,
+    buyer: buyerProf?.nickname || deal.buyer.name,
     buyerId: deal.buyer.id,
-    seller: deal.seller.name,
+    ...(buyerProf?.avatar ? { buyerAvatar: buyerProf.avatar } : {}),
+    seller: sellerProf?.nickname || deal.seller.name,
     sellerId: deal.seller.id,
-    midman: deal.midman?.name || '',
+    ...(sellerProf?.avatar ? { sellerAvatar: sellerProf.avatar } : {}),
+    midman: midmanProf?.nickname || deal.midman?.name || '',
     midmanId: deal.midman?.id || '',
+    ...(midmanProf?.avatar ? { midmanAvatar: midmanProf.avatar } : {}),
+    mediated: Boolean(deal.mediated),
+    paymentMethodLabel: deal.payment?.label || '',
     buyerVouched: Boolean(deal.buyerVouched),
     sellerVouched: Boolean(deal.sellerVouched),
     role,
@@ -113,11 +122,16 @@ function present(deal, actor, detail = false) {
     ...(deal.optionLabel ? { optionLabel: deal.optionLabel } : {}),
   };
   if (detail) {
-    result.messages = deal.messages.map(({ author, ...m }) => ({
-      ...m,
-      mine: author === actor.id,
-      ...(validId.test(author || '') ? { profileId: author } : {}),
-    }));
+    result.messages = deal.messages.map(({ author, ...m }) => {
+      const p = validId.test(author || '') ? profileMap?.get(author) : null;
+      return {
+        ...m,
+        name: p?.nickname || m.name,
+        ...(p?.avatar ? { avatar: p.avatar } : {}),
+        mine: author === actor.id,
+        ...(validId.test(author || '') ? { profileId: author } : {}),
+      };
+    });
     if (!['waiting', 'closed', 'cancelled'].includes(status)) result.payment = deal.payment;
     result.vouches = deal.vouches;
   }
@@ -420,8 +434,11 @@ export async function handleDeals(req, store) {
         return await readDealMedia(store, actor, query.get('deal'), query.get('media'));
       }
       if (query.has('id')) {
-        const record = await store.getJson(DEAL + requireId(query.get('id')));
-        const deal = record && present(record, actor, true);
+        const [record, profileMap] = await Promise.all([
+          store.getJson(DEAL + requireId(query.get('id'))),
+          getPublicProfileMap(store),
+        ]);
+        const deal = record && present(record, actor, true, profileMap);
         if (!deal) throw new DealError('Transaction unavailable.', 404);
         return json({ deal });
       }
@@ -438,7 +455,11 @@ export async function handleDeals(req, store) {
       throw new DealError('Under maintenance.', 503);
     const body = await req.json().catch(() => null);
     if (!body || typeof body.action !== 'string') throw new DealError('Invalid action.');
-    return json({ deal: present(await change(store, actor, body), actor, true) });
+    const [updatedDeal, profileMap] = await Promise.all([
+      change(store, actor, body),
+      getPublicProfileMap(store),
+    ]);
+    return json({ deal: present(updatedDeal, actor, true, profileMap) });
   } catch (error) {
     if (error instanceof DealError) return json({ error: error.message }, error.status);
     console.error('Transaction error', error?.name);

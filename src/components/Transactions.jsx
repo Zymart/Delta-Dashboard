@@ -22,7 +22,7 @@ import {
 import { request } from '../lib/api';
 import { compressImageFile, currencySymbol } from '../lib/imageUtils';
 import Dialog from './Dialog';
-import { CheckBackgroundButton, ProfileTrigger } from './UserProfileBadge';
+import { CheckBackgroundButton, ProfileAvatar, ProfileTrigger } from './UserProfileBadge';
 import { Review } from './Vouches';
 import './transactions.css';
 
@@ -59,9 +59,9 @@ const actions = {
     'This permanently deletes the chat and attachments for everyone. Published vouches stay visible.',
   ],
   cancel: [
-    'Cancel transaction',
+    'Cancel Transaction',
     XCircle,
-    'This ends the transaction and permanently deletes the chat and attachments for everyone.',
+    'This cancels the transaction and permanently deletes the chat and attachments for everyone.',
   ],
 };
 
@@ -354,12 +354,45 @@ function Participants({ deal }) {
     seller: deal.kind === 'store_order' ? '' : deal.sellerId,
     midman: deal.midmanId,
   };
+  const avatarMap = {
+    buyer: deal.buyerAvatar,
+    seller: deal.sellerAvatar,
+    midman: deal.midmanAvatar,
+  };
   return (
     <div className="space-y-3">
+      <div className="relife-subcard space-y-1.5 rounded-xl p-3 text-xs">
+        <div className="flex items-start justify-between gap-2">
+          <span className="muted shrink-0">Item</span>
+          <strong className="text-right text-white">{deal.name}</strong>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="muted">Amount</span>
+          <strong className="text-emerald-300 tabular-nums">
+            {deal.quantity} × {formatMoney(deal.price, deal.currency)} ={' '}
+            {formatMoney(deal.price * deal.quantity, deal.currency)}
+          </strong>
+        </div>
+        {(deal.payment?.label || deal.paymentMethodLabel) && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="muted">Payment method</span>
+            <span className="font-medium text-white">{deal.payment?.label || deal.paymentMethodLabel}</span>
+          </div>
+        )}
+        {deal.mediated && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="muted">Midman status</span>
+            <span className={deal.midman ? 'font-medium text-cyan-300' : 'font-medium text-amber-300'}>
+              {deal.midman ? `Claimed by ${deal.midman}` : 'Waiting to be claimed'}
+            </span>
+          </div>
+        )}
+      </div>
+
       <dl className="deal-people">
         {['buyer', 'seller', 'midman'].map(
           (role) =>
-            (deal[role] || (role === 'midman' && deal.status === 'waiting')) && (
+            (deal[role] || (role === 'midman' && (deal.mediated || deal.status === 'waiting'))) && (
               <div key={role}>
                 <dt>{role}</dt>
                 <dd className="flex flex-wrap items-center gap-1.5">
@@ -369,7 +402,8 @@ function Participants({ deal }) {
                       name={deal[role]}
                       title={`${role[0].toUpperCase() + role.slice(1)} background`}
                     >
-                      {deal[role]}
+                      <ProfileAvatar src={avatarMap[role]} name={deal[role]} size="sm" />
+                      <span>{deal[role]}</span>
                     </ProfileTrigger>
                   ) : (
                     <span>{deal[role] || 'Unassigned'}</span>
@@ -602,13 +636,17 @@ function Conversation({ deal, busy, submit }) {
         {messages.length ? (
           messages.map((m) => (
             <article className={'deal-message' + (m.mine ? ' own' : '')} key={m.id}>
-              <div>
+              <div className="flex flex-wrap items-center gap-1.5">
                 {m.profileId ? (
                   <ProfileTrigger profileId={m.profileId} name={m.name} title={`${m.name}'s background`}>
+                    <ProfileAvatar src={m.avatar} name={m.name} size="sm" />
                     <strong>{m.name}</strong>
                   </ProfileTrigger>
                 ) : (
-                  <strong>{m.name}</strong>
+                  <span className="inline-flex items-center gap-1.5">
+                    <ProfileAvatar src={m.avatar} name={m.name} size="sm" />
+                    <strong>{m.name}</strong>
+                  </span>
                 )}
                 <span className="capitalize">{m.role}</span>
                 <time dateTime={m.createdAt}>{when.format(new Date(m.createdAt))}</time>
@@ -780,7 +818,12 @@ function Transaction({ id, onSelect, refresh }) {
     open(action);
   }
 
-  const buttons = deal?.actions.filter((a) => actions[a]) || [];
+  const buttons = (deal?.actions || []).filter((a) => {
+    if (!actions[a]) return false;
+    // Never show Leave vouch before Done Transaction (status === 'completed')!
+    if (a === 'vouch' && deal.status !== 'completed') return false;
+    return true;
+  });
   return (
     <>
       <div className="bar deal-back">
@@ -836,6 +879,13 @@ function Transaction({ id, onSelect, refresh }) {
                 <Participants deal={deal} />
                 {!ended && deal.status !== 'vouched' && <Payment payment={deal.payment} />}
               </div>
+              {deal.status === 'active' && deal.kind !== 'store_order' && (deal.role === 'buyer' || (deal.role === 'seller' && deal.mediated)) && (
+                <p className="mt-4 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-zinc-300">
+                  {deal.mediated
+                    ? `In progress with midman ${deal.midman}. Vouches unlock only after the midman clicks Done Transaction.`
+                    : 'In progress. Vouches unlock after the seller clicks Done Transaction.'}
+                </p>
+              )}
               {deal.status === 'completed' && (
                 <div className="mt-4 space-y-1.5 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">
                   <p className="font-semibold">Required vouches before closing:</p>
@@ -876,7 +926,7 @@ function Transaction({ id, onSelect, refresh }) {
                         ) : buttons.length > 1 ? (
                           <span>
                             {label.split(' ')[0]}
-                            <span className="deal-command-tail"> transaction</span>
+                            <span className="deal-command-tail"> Transaction</span>
                           </span>
                         ) : (
                           label
