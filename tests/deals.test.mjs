@@ -273,7 +273,16 @@ test('Direct purchase requires verification, gives the seller control and permit
   assert.equal(posts[0].sales, undefined);
   assert.doesNotMatch(JSON.stringify(posts), /private transfer|unselected method/);
   await assignVerifiedSeller(store, accountId('Seller'), false);
+  // Buying without midman from an unverified seller requires explicit warning acknowledgment
   await call('Other', { ...direct, quantity: 1, updatedAt: posts[0].updatedAt }, 403);
+  const directUnverified = await call('Other', {
+    ...direct,
+    quantity: 1,
+    acknowledgeUnverifiedRisk: true,
+    updatedAt: posts[0].updatedAt,
+  });
+  assert.equal(directUnverified.deal.status, 'active');
+  assert.equal(directUnverified.deal.mediated, false);
 });
 
 test('Staff loses access immediately on permission or role removal. Owners can take over and cancel', async () => {

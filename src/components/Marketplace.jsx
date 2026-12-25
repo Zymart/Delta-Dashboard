@@ -863,6 +863,7 @@ function Buy({ post, store, initialOptionIndex = 0, cancel, onDeal }) {
   );
   const [quantity, setQuantity] = useState('1');
   const [methodIndex, setMethodIndex] = useState(0);
+  const [acceptRisk, setAcceptRisk] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const count = Number(quantity);
@@ -870,12 +871,17 @@ function Buy({ post, store, initialOptionIndex = 0, cancel, onDeal }) {
   const activeOption = choices.length ? choices[optionIndex] : null;
   const unitPrice = activeOption ? activeOption.price : post.price;
   const trustedRole = isTrustedRole(store.role);
-  const canDirect = store.verified || trustedRole;
+  const isVerifiedOrTrusted = Boolean(store.verified || trustedRole);
 
   async function submit(event) {
     event.preventDefault();
     if (!valid || busy) return;
-    const midman = trustedRole ? false : !canDirect || event.nativeEvent.submitter?.value === 'midman';
+    const pickedDirect = event.nativeEvent.submitter?.value === 'direct';
+    const midman = trustedRole ? false : !pickedDirect;
+    if (!midman && !isVerifiedOrTrusted && !acceptRisk) {
+      setError('Please check the warning box to confirm buying without a midman.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -886,6 +892,7 @@ function Buy({ post, store, initialOptionIndex = 0, cancel, onDeal }) {
         quantity: count,
         methodIndex,
         midman,
+        ...(!midman && !isVerifiedOrTrusted ? { acknowledgeUnverifiedRisk: true } : {}),
         updatedAt: post.updatedAt,
       });
       onDeal(deal.id);
@@ -905,16 +912,34 @@ function Buy({ post, store, initialOptionIndex = 0, cancel, onDeal }) {
             <Seller store={store} />
           </div>
         </div>
-        {!canDirect && (
+        {!isVerifiedOrTrusted && (
           <div
             role="alert"
-            className="flex gap-3 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-amber-200"
+            className="space-y-2.5 rounded-xl border border-amber-300/30 bg-amber-400/10 p-3.5 text-amber-100"
           >
-            <TriangleAlert size={18} />
-            <div className="space-y-1">
-              <p className="font-semibold">This seller isn’t verified.</p>
-              <p className="font-normal leading-5">Would you like to call a midman?</p>
+            <div className="flex gap-2.5">
+              <TriangleAlert size={18} className="mt-0.5 shrink-0 text-amber-300" />
+              <div className="space-y-1 text-xs leading-5">
+                <p className="text-sm font-semibold text-amber-200">Warning: Unverified Seller</p>
+                <p>
+                  This seller does not have a <b>Verified</b> badge. Using a Midman is strongly recommended to protect
+                  your payment. You may still buy without a midman at your own risk.
+                </p>
+              </div>
             </div>
+            <label className="!flex cursor-pointer items-start gap-2 rounded-lg border border-amber-300/20 bg-black/20 px-2.5 py-2 text-xs text-amber-100">
+              <input
+                type="checkbox"
+                className="mt-0.5 accent-amber-400"
+                checked={acceptRisk}
+                disabled={busy}
+                onChange={(e) => {
+                  setAcceptRisk(e.target.checked);
+                  setError('');
+                }}
+              />
+              <span>I understand this seller is not verified and accept the risk of buying without a midman.</span>
+            </label>
           </div>
         )}
         {choices.length > 0 && (
@@ -1004,18 +1029,27 @@ function Buy({ post, store, initialOptionIndex = 0, cancel, onDeal }) {
             {error}
           </p>
         )}
-        <div className="form-actions">
+        <div className="form-actions flex-wrap">
           <button className="link mr-auto min-h-10" type="button" disabled={busy} onClick={cancel}>
             Cancel
           </button>
           {!trustedRole && (
-            <button className={canDirect ? 'btn' : 'btn primary'} value="midman" disabled={!valid || busy}>
+            <button className={isVerifiedOrTrusted ? 'btn' : 'btn primary'} value="midman" disabled={!valid || busy}>
               <UserRoundPlus size={16} /> Call midman
             </button>
           )}
-          {canDirect && (
+          {isVerifiedOrTrusted ? (
             <button className="btn primary" value="direct" disabled={!valid || busy}>
               Buy now
+            </button>
+          ) : (
+            <button
+              className="btn"
+              value="direct"
+              disabled={!valid || busy || !acceptRisk}
+              title={!acceptRisk ? 'Check the unverified seller warning box first' : undefined}
+            >
+              Buy without midman
             </button>
           )}
         </div>

@@ -298,8 +298,12 @@ async function buy(store, actor, body) {
     getStoreRole(store, post.storeId),
   ]);
   const trustedRole = isTrustedStoreRole(sellerRole);
-  if (!midman && !verified && !trustedRole)
-    throw new DealError('This seller is not verified. Call a midman.', 403);
+  if (!midman && !verified && !trustedRole && body.acknowledgeUnverifiedRisk !== true) {
+    throw new DealError(
+      'This seller is not verified. Confirm the unverified seller warning to buy without a midman, or call a midman.',
+      403,
+    );
+  }
   const previous = history.filter((d) => d.buyer.id === actor.id && d.postId === postId);
   const open = previous.find((d) => !['closed', 'cancelled', 'vouched'].includes(d.status));
   if (open) throw new DealError('You already have a transaction for this listing. Open Transactions.', 409);

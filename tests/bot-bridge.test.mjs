@@ -179,4 +179,18 @@ test('Staff can approve orders & DM buyer, but only Owner can push updates to re
   assert.ok(relEv);
   assert.equal(relEv.channelId, '1585655471732293733');
   assert.match(relEv.notes, /Auto release notes test/);
+
+  // Bot daily Discord invite sync rejects bad URLs and stores valid discord.gg links
+  const badInv = await callBot({ action: 'updateDiscordInvite', inviteUrl: 'https://evil.test/abc' });
+  assert.equal(badInv.status, 400);
+  const goodInv = await callBot({
+    action: 'updateDiscordInvite',
+    inviteUrl: 'https://discord.gg/ReLifeDaily99',
+    serverName: 'ReLife Official',
+  });
+  assert.equal(goodInv.status, 200);
+  assert.equal(goodInv.data.discordInviteUrl, 'https://discord.gg/ReLifeDaily99');
+  const savedCfg = await store.getJson('meta/global_config');
+  assert.equal(savedCfg.discordInviteUrl, 'https://discord.gg/ReLifeDaily99');
+  assert.equal(savedCfg.discordServerName, 'ReLife Official');
 });

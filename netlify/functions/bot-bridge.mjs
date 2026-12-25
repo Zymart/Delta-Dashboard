@@ -116,6 +116,21 @@ export async function handleBotBridge(req, store) {
   const nowIso = new Date().toISOString();
 
   // 1) Outbox polling & acknowledgements (no user discordId required)
+  if (action === 'updateDiscordInvite') {
+    const rawUrl = String(body.inviteUrl || '').trim();
+    if (!/^https:\/\/(discord\.gg|discord\.com\/invite)\/[A-Za-z0-9-]+$/i.test(rawUrl)) {
+      return json({ ok: false, error: 'INVALID_INVITE_URL', message: 'Provide a valid discord.gg invite URL.' }, 400);
+    }
+    const serverName = String(body.serverName || 'ReLife Discord Server').trim().slice(0, 80);
+    const cfg = await getGlobalConfig(store);
+    cfg.discordInviteUrl = rawUrl;
+    cfg.discordServerName = serverName;
+    cfg.discordInviteUpdatedAt = nowIso;
+    if (!cfg.supportDiscordUrl) cfg.supportDiscordUrl = rawUrl;
+    await saveGlobalConfig(store, cfg);
+    return json({ ok: true, discordInviteUrl: rawUrl, discordServerName: serverName, updatedAt: nowIso });
+  }
+
   if (action === 'pollEvents') {
     const limit = Math.max(1, Math.min(50, Number(body.limit || 25)));
     const events = await listPendingBotEvents(store, limit);
