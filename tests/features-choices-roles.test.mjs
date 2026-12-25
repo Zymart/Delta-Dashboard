@@ -254,16 +254,34 @@ test('Profiles, public background, marketplace QR methods, tandem co-sellers (up
   assert.equal(savedProf.profile.robloxUsername, 'PilotKingRBX');
   assert.ok(savedProf.profile.avatar.startsWith('/api/profile?avatar='));
 
-  // Create store + add Tandem co-seller + save post with QR code payment method
+  // Create store + invite Tandem co-seller -> sends notification -> invited user accepts!
   const myShop = await call('support', { action: 'saveStore', name: 'Tandem Pilot Hub' }, handleMarketplace);
   assert.equal(myShop.store.owner, 'PilotKing');
-  const withCo = await call(
+  const invited = await call(
     'support',
     { action: 'addCoSeller', username: '@staff' },
     handleMarketplace,
   );
-  assert.equal(withCo.store.coSellers.length, 1);
-  assert.equal(withCo.store.coSellers[0].username, 'staff');
+  assert.equal(invited.store.coSellers, undefined);
+  assert.equal(invited.store.pendingInvites.length, 1);
+
+  // Staff receives tandem_invite notification and accepts
+  const staffMe = await call('staff', null, handleMe);
+  const tandemNotif = staffMe.notifications.find((n) => n.type === 'tandem_invite' && !n.resolved);
+  assert.ok(tandemNotif);
+  assert.equal(tandemNotif.storeId, myShop.store.id);
+  const accepted = await call(
+    'staff',
+    {
+      action: 'respondCoSellerInvite',
+      inviteId: tandemNotif.inviteId,
+      storeId: tandemNotif.storeId,
+      accept: true,
+    },
+    handleMarketplace,
+  );
+  assert.equal(accepted.accepted, true);
+  assert.equal((await call('staff', null, handleMe)).notifications.find((n) => n.inviteId === tandemNotif.inviteId).resolved, true);
 
   // Co-seller can publish a post in the tandem store with QR + details payment method
   const created = await call(

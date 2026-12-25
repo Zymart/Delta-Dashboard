@@ -149,16 +149,21 @@ function TandemManager({ store, save, close }) {
   const [username, setUsername] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
   const coSellers = store?.coSellers || [];
+  const pendingInvites = store?.pendingInvites || [];
   const totalSellers = 1 + coSellers.length;
+  const slotsLeft = 4 - coSellers.length - pendingInvites.length;
 
   async function add(e) {
     e.preventDefault();
     if (!username.trim() || busy) return;
     setBusy(true);
     setError('');
+    setInfo('');
     try {
       await save({ action: 'addCoSeller', username: username.trim() }, { keepOpen: true });
+      setInfo(`Invite sent to ${username.trim()}! They can accept or reject it in their Notifications.`);
       setUsername('');
     } catch (err) {
       setError(err.message);
@@ -171,8 +176,23 @@ function TandemManager({ store, save, close }) {
     if (busy) return;
     setBusy(true);
     setError('');
+    setInfo('');
     try {
       await save({ action: 'removeCoSeller', memberId }, { keepOpen: true });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelInvite(inviteId) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setInfo('');
+    try {
+      await save({ action: 'cancelCoSellerInvite', inviteId }, { keepOpen: true });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -184,7 +204,7 @@ function TandemManager({ store, save, close }) {
     <Dialog title={`Tandem Sellers (${totalSellers} / 5)`} close={close} busy={busy}>
       <div className="editor space-y-4">
         <p className="muted text-xs leading-5">
-          Add up to 4 co-sellers (5 sellers total) to manage posts and join buyer chats together in your store.
+          Invite up to 4 co-sellers (5 sellers total). Invited users get a notification where they can accept or reject before joining your store.
         </p>
         <div className="divide-y divide-white/10 rounded-xl border border-white/10 bg-black/15">
           <div className="bar p-3">
@@ -216,12 +236,33 @@ function TandemManager({ store, save, close }) {
               </button>
             </div>
           ))}
+          {pendingInvites.map((inv) => (
+            <div className="bar p-3" key={inv.inviteId}>
+              <span className="flex min-w-0 items-center gap-2">
+                <ProfileAvatar name={inv.name} size="sm" />
+                <span className="truncate font-medium text-zinc-300">{inv.name}</span>
+                {inv.username && <span className="muted font-mono text-xs">@{inv.username}</span>}
+                <span className="rounded-md bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                  Invited
+                </span>
+              </span>
+              <button
+                type="button"
+                className="btn plain !min-h-8 !px-2 text-xs text-zinc-300"
+                disabled={busy}
+                onClick={() => cancelInvite(inv.inviteId)}
+              >
+                <X size={14} />
+                Cancel
+              </button>
+            </div>
+          ))}
         </div>
 
-        {coSellers.length < 4 && (
+        {slotsLeft > 0 && (
           <form className="flex flex-wrap items-end gap-2" onSubmit={add}>
             <label className="min-w-0 flex-1">
-              Add co-seller by username
+              Invite co-seller by username
               <input
                 className="field"
                 placeholder="@username"
@@ -234,11 +275,16 @@ function TandemManager({ store, save, close }) {
             </label>
             <button type="submit" className="btn primary" disabled={busy || !username.trim()}>
               <Plus size={15} />
-              {busy ? 'Adding…' : 'Add'}
+              {busy ? 'Sending…' : 'Send invite'}
             </button>
           </form>
         )}
 
+        {info && (
+          <p role="status" className="text-xs text-emerald-300">
+            {info}
+          </p>
+        )}
         {error && (
           <p role="alert" className="error">
             {error}

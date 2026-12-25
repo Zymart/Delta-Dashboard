@@ -153,7 +153,7 @@ export default function App() {
   const unread =
     notifications.filter(
       (n) =>
-        ['delta_key_needed', 'app_login_code'].includes(n.type) &&
+        ['delta_key_needed', 'app_login_code', 'tandem_invite'].includes(n.type) &&
         !n.resolved &&
         (!n.expiresAt || Date.parse(n.expiresAt) > Date.now()),
     ).length + alerts.length;

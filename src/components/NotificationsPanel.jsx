@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Trash2,
+  Users,
   XCircle,
 } from 'lucide-react';
 import { request } from '../lib/api.js';
@@ -25,6 +26,7 @@ const types = {
   delta_key_needed: [KeyRound, 'text-amber-300'],
   delta_key_queued: [KeyRound, 'text-zinc-300'],
   delta_key_applied: [CheckCircle2, 'text-emerald-300'],
+  tandem_invite: [Users, 'text-cyan-300'],
 };
 
 function CopyButton({ value, label }) {
@@ -120,9 +122,50 @@ function KeyRequest({ notification, onRefresh }) {
   );
 }
 
+function TandemInviteActions({ notification, onRefresh }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function respond(accept) {
+    setError('');
+    setBusy(true);
+    try {
+      await request('marketplace', {
+        action: 'respondCoSellerInvite',
+        inviteId: notification.inviteId,
+        storeId: notification.storeId,
+        accept,
+      });
+      await onRefresh();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy} onClick={() => respond(true)} className={'cta-primary ' + control}>
+          <Check size={15} /> {busy ? 'Updating…' : 'Accept'}
+        </button>
+        <button type="button" disabled={busy} onClick={() => respond(false)} className={'cta-secondary ' + control}>
+          <XCircle size={15} /> Reject
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="text-sm text-rose-300">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Notification({ item, onRefresh }) {
   const isLogin = item.type === 'app_login_code';
   const isRequest = item.type === 'delta_key_needed';
+  const isTandemInvite = item.type === 'tandem_invite';
   const expired = isLogin && Date.parse(item.expiresAt) <= Date.now();
   const [Icon, color] = types[item.type] || [Bell, 'text-zinc-300'];
   const device = item.deviceLabel || 'Your device';
@@ -174,6 +217,7 @@ function Notification({ item, onRefresh }) {
           </div>
         )}
         {isRequest && !item.resolved && <KeyRequest notification={item} onRefresh={onRefresh} />}
+        {isTandemInvite && !item.resolved && <TandemInviteActions notification={item} onRefresh={onRefresh} />}
       </div>
     </article>
   );

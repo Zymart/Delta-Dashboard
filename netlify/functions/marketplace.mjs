@@ -2,7 +2,7 @@ import { randomCode, validateImageDataUrl } from './lib/crypto.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
 import { storeIdFor } from './lib/identity.mjs';
 import { getStoreRole, getStoreRoleMap, getVerifiedSellers, isVerifiedSeller } from './lib/roles.mjs';
-import { getAllAccounts, getLicenseStore } from './lib/store.mjs';
+import { appendAccountNotification, getAccountById, getAllAccounts, getLicenseStore, saveAccount } from './lib/store.mjs';
 import { getPublicProfileMap } from './profile.mjs';
 
 // Separate metadata records prevent simultaneous posts from overwriting a shared feed.
@@ -120,7 +120,7 @@ function clientPost(post, privateStoreIds) {
   };
 }
 
-function presentStore(entry, verifiedSet, roleMap, profileMap) {
+function presentStore(entry, verifiedSet, roleMap, profileMap, includePrivateInvites = false) {
   const prof = profileMap?.get(entry.id);
   const coSellers = Array.isArray(entry.coSellers) && entry.coSellers.length
     ? entry.coSellers.map((c) => {
@@ -135,6 +135,16 @@ function presentStore(entry, verifiedSet, roleMap, profileMap) {
         };
       })
     : null;
+  const pendingInvites =
+    includePrivateInvites && Array.isArray(entry.pendingInvites) && entry.pendingInvites.length
+      ? entry.pendingInvites.map((inv) => ({
+          inviteId: inv.inviteId,
+          id: inv.id,
+          name: inv.name,
+          username: inv.username || '',
+          invitedAt: inv.invitedAt || '',
+        }))
+      : null;
   return {
     id: entry.id,
     name: entry.name,
@@ -145,6 +155,7 @@ function presentStore(entry, verifiedSet, roleMap, profileMap) {
     verified: verifiedSet.has(entry.id),
     role: roleMap.get(entry.id) || 'member',
     ...(coSellers ? { coSellers } : {}),
+    ...(pendingInvites ? { pendingInvites } : {}),
   };
 }
 
@@ -168,7 +179,7 @@ async function browse(store, session, mine) {
   }
   const stores = allStores
     .filter((entry) => !mine || managedStoreIds.has(entry.id))
-    .map((entry) => presentStore(entry, verified, roleMap, profileMap));
+    .map((entry) => presentStore(entry, verified, roleMap, profileMap, mine && entry.id === ownId));
   const posts = catalog
     .filter((entry) => entry.storeId && (!mine || managedStoreIds.has(entry.storeId)))
     .map((entry) => clientPost(entry, mine ? managedStoreIds : null))
@@ -196,6 +207,7 @@ async function saveStore(store, session, id, body) {
     owner: displayName || username || 'Seller',
     username: username || '',
     ...(existing?.coSellers?.length ? { coSellers: existing.coSellers } : {}),
+    ...(existing?.pendingInvites?.length ? { pendingInvites: existing.pendingInvites } : {}),
   };
   const [verifiedSet, roleMap, profileMap] = await Promise.all([
     getVerifiedSellers(store),
@@ -203,18 +215,22 @@ async function saveStore(store, session, id, body) {
     getPublicProfileMap(store),
   ]);
   await store.setJson(STORE + id, shop);
-  return json({ ok: true, store: presentStore(shop, verifiedSet, roleMap, profileMap) });
+  return json({ ok: true, store: presentStore(shop, verifiedSet, roleMap, profileMap, false) });
 }
 
-async function manageCoSeller(store, ownerStoreId, body) {
+async function manageCoSeller(store, session, ownerStoreId, body) {
   const shop = await store.getJson(STORE + ownerStoreId);
   if (!shop) throw new InputError('Create your store first.', 403);
   const current = Array.isArray(shop.coSellers) ? shop.coSellers : [];
+  const pending = Array.isArray(shop.pendingInvites) ? shop.pendingInvites : [];
 
   let nextCoSellers = current;
+  let nextPending = pending;
+  let message = '';
+
   if (body.action === 'addCoSeller') {
-    if (current.length >= MAX_CO_SELLERS) {
-      throw new InputError(`A store can have up to ${MAX_CO_SELLERS + 1} sellers total (1 owner + ${MAX_CO_SELLERS} co-sellers).`);
+    if (current.length + pending.length >= MAX_CO_SELLERS) {
+      throw new InputError(`A store can have up to ${MAX_CO_SELLERS + 1} sellers total (1 owner + ${MAX_CO_SELLERS} co-sellers/pending invites).`);
     }
     const rawHandle = text(body.username, 'Co-seller username', 60).replace(/^@+/, '').toLowerCase();
     const [accounts, profileMap] = await Promise.all([getAllAccounts(store), getPublicProfileMap(store)]);
@@ -234,33 +250,162 @@ async function manageCoSeller(store, ownerStoreId, body) {
     const memberStoreId = storeIdFor({ accountId: targetAcc.id });
     if (memberStoreId === ownerStoreId) throw new InputError('You are already the owner of this store.');
     if (current.some((c) => c.id === memberStoreId)) throw new InputError('That user is already a co-seller.');
-    const prof = profileMap.get(memberStoreId);
-    nextCoSellers = [
-      ...current,
-      {
-        id: memberStoreId,
-        name: prof?.nickname || targetAcc.discordGlobalName || targetAcc.discordUsername || 'Seller',
-        username: targetAcc.discordUsername || '',
+    if (pending.some((inv) => inv.id === memberStoreId)) {
+      throw new InputError('An invitation is already pending for that user.');
+    }
+    const targetProf = profileMap.get(memberStoreId);
+    const inviterProf = profileMap.get(ownerStoreId);
+    const inviterName = inviterProf?.nickname || shop.owner || 'Store owner';
+    const inviteId = randomCode(12).toLowerCase();
+    const nowIso = new Date().toISOString();
+    const invite = {
+      inviteId,
+      id: memberStoreId,
+      accountId: targetAcc.id,
+      name: targetProf?.nickname || targetAcc.discordGlobalName || targetAcc.discordUsername || 'Seller',
+      username: targetAcc.discordUsername || '',
+      invitedAt: nowIso,
+    };
+    nextPending = [...pending, invite];
+
+    await appendAccountNotification(store, {
+      accountId: targetAcc.id,
+      discordId: targetAcc.discordId,
+      notification: {
+        id: `tandem_${inviteId}`,
+        type: 'tandem_invite',
+        inviteId,
+        storeId: ownerStoreId,
+        storeName: shop.name,
+        inviterName,
+        title: `Tandem Store Invite: ${shop.name}`,
+        message: `${inviterName} is inviting you to join "${shop.name}" as a tandem co-seller. Accept or reject below.`,
+        createdAt: nowIso,
+        resolved: false,
       },
-    ];
+    });
+    message = `Invitation sent to ${invite.name}! Waiting for them to accept.`;
+  } else if (body.action === 'cancelCoSellerInvite') {
+    const inviteId = String(body.inviteId || '').trim();
+    const targetInv = pending.find((inv) => inv.inviteId === inviteId);
+    nextPending = pending.filter((inv) => inv.inviteId !== inviteId);
+    if (targetInv?.accountId) {
+      const acc = await getAccountById(store, targetInv.accountId);
+      if (acc && Array.isArray(acc.notifications)) {
+        acc.notifications = acc.notifications.map((n) =>
+          n.inviteId === inviteId ? { ...n, resolved: true, message: 'This tandem invitation was cancelled.' } : n,
+        );
+        await saveAccount(store, acc);
+      }
+    }
+    message = 'Invitation cancelled.';
   } else if (body.action === 'removeCoSeller') {
     const memberId = String(body.memberId || '').trim();
     if (!ID.test(memberId)) throw new InputError('Invalid co-seller ID.');
     nextCoSellers = current.filter((c) => c.id !== memberId);
+    message = 'Co-seller removed.';
   }
 
   const updated = {
     ...shop,
     ...(nextCoSellers.length ? { coSellers: nextCoSellers } : {}),
+    ...(nextPending.length ? { pendingInvites: nextPending } : {}),
   };
   if (!nextCoSellers.length) delete updated.coSellers;
+  if (!nextPending.length) delete updated.pendingInvites;
   await store.setJson(STORE + ownerStoreId, updated);
   const [verifiedSet, roleMap, profileMap] = await Promise.all([
     getVerifiedSellers(store),
     getStoreRoleMap(store),
     getPublicProfileMap(store),
   ]);
-  return json({ ok: true, store: presentStore(updated, verifiedSet, roleMap, profileMap) });
+  return json({ ok: true, message, store: presentStore(updated, verifiedSet, roleMap, profileMap, true) });
+}
+
+async function respondCoSellerInvite(store, session, actorStoreId, body) {
+  const targetStoreId = String(body.storeId || '').trim();
+  const inviteId = String(body.inviteId || '').trim();
+  const accept = Boolean(body.accept);
+  if (!ID.test(targetStoreId) || !inviteId) throw new InputError('Invalid invitation.');
+
+  const shop = await store.getJson(STORE + targetStoreId);
+  if (!shop) throw new InputError('This store no longer exists.', 404);
+  const pending = Array.isArray(shop.pendingInvites) ? shop.pendingInvites : [];
+  const inv = pending.find((i) => i.inviteId === inviteId && i.id === actorStoreId);
+  if (!inv) throw new InputError('This invitation is no longer active.', 404);
+
+  const current = Array.isArray(shop.coSellers) ? shop.coSellers : [];
+  if (accept && current.length >= MAX_CO_SELLERS) {
+    throw new InputError(`This store already reached the maximum of ${MAX_CO_SELLERS + 1} sellers.`);
+  }
+
+  const nextPending = pending.filter((i) => i.inviteId !== inviteId);
+  const nextCoSellers =
+    accept && !current.some((c) => c.id === actorStoreId)
+      ? [...current, { id: inv.id, name: inv.name, username: inv.username || '' }]
+      : current;
+
+  const updated = {
+    ...shop,
+    ...(nextCoSellers.length ? { coSellers: nextCoSellers } : {}),
+    ...(nextPending.length ? { pendingInvites: nextPending } : {}),
+  };
+  if (!nextCoSellers.length) delete updated.coSellers;
+  if (!nextPending.length) delete updated.pendingInvites;
+  await store.setJson(STORE + targetStoreId, updated);
+
+  // Mark the invite notification resolved on the invited user's account
+  if (session.accountId) {
+    const acc = await getAccountById(store, session.accountId);
+    if (acc && Array.isArray(acc.notifications)) {
+      acc.notifications = acc.notifications.map((n) =>
+        n.inviteId === inviteId
+          ? {
+              ...n,
+              resolved: true,
+              inviteStatus: accept ? 'accepted' : 'rejected',
+              message: accept
+                ? `You accepted the tandem invite and joined "${shop.name}"!`
+                : `You rejected the tandem invite for "${shop.name}".`,
+            }
+          : n,
+      );
+      await saveAccount(store, acc);
+    }
+  }
+
+  // Notify the store owner of the response
+  const accounts = await getAllAccounts(store);
+  const ownerAcc = accounts.find(
+    (a) =>
+      a?.id &&
+      (storeIdFor({ accountId: a.id }) === targetStoreId ||
+        (a.discordId && storeIdFor({ discordId: a.discordId }) === targetStoreId)),
+  );
+  if (ownerAcc) {
+    await appendAccountNotification(store, {
+      accountId: ownerAcc.id,
+      discordId: ownerAcc.discordId,
+      notification: {
+        id: `tandem_res_${inviteId}`,
+        type: accept ? 'order_approved' : 'order_rejected',
+        title: accept
+          ? `${inv.name} joined ${shop.name}`
+          : `${inv.name} declined your tandem invite`,
+        message: accept
+          ? `${inv.name} accepted your invitation and is now a tandem co-seller in "${shop.name}".`
+          : `${inv.name} rejected your tandem co-seller invitation for "${shop.name}".`,
+        createdAt: new Date().toISOString(),
+        resolved: true,
+      },
+    });
+  }
+
+  return json({
+    ok: true,
+    accepted: accept,
+    storeName: shop.name,
+  });
 }
 
 async function readImage(store, id) {
@@ -418,8 +563,10 @@ export async function handleMarketplace(req, store) {
     if (!body || typeof body !== 'object') throw new InputError('Invalid JSON.');
     const storeId = storeIdFor(session);
     if (body.action === 'saveStore') return await saveStore(store, session, storeId, body);
-    if (body.action === 'addCoSeller' || body.action === 'removeCoSeller')
-      return await manageCoSeller(store, storeId, body);
+    if (['addCoSeller', 'removeCoSeller', 'cancelCoSellerInvite'].includes(body.action))
+      return await manageCoSeller(store, session, storeId, body);
+    if (body.action === 'respondCoSellerInvite')
+      return await respondCoSellerInvite(store, session, storeId, body);
     if (body.action === 'savePost' || body.action === 'deletePost')
       return await changePost(store, storeId, body, mine);
     throw new InputError('Unknown marketplace action.');
