@@ -14,7 +14,14 @@ const MEDIA = 'marketplace/media/';
 const IMAGE_URL = '/api/marketplace?image=';
 const ID = /^[a-f0-9]{32}$/;
 const MAX_CO_SELLERS = 4; // 1 main owner + up to 4 co-sellers = 5 sellers per store
+export const CO_SELLER_PERMISSIONS = Object.freeze(['create_post', 'edit_post', 'delete_post', 'chat']);
+export const DEFAULT_CO_SELLER_PERMISSIONS = Object.freeze(['create_post', 'edit_post', 'chat']);
 const newId = () => randomCode(16).toLowerCase();
+
+function normalizeCoSellerPermissions(list) {
+  if (!Array.isArray(list)) return [...DEFAULT_CO_SELLER_PERMISSIONS];
+  return CO_SELLER_PERMISSIONS.filter((p) => list.includes(p));
+}
 
 class InputError extends Error {
   constructor(message, status = 400) {
@@ -120,11 +127,12 @@ function clientPost(post, privateStoreIds) {
   };
 }
 
-function presentStore(entry, verifiedSet, roleMap, profileMap, includePrivateInvites = false) {
+function presentStore(entry, verifiedSet, roleMap, profileMap, includePrivateInvites = false, viewerId = null) {
   const prof = profileMap?.get(entry.id);
   const coSellers = Array.isArray(entry.coSellers) && entry.coSellers.length
     ? entry.coSellers.map((c) => {
         const cp = profileMap?.get(c.id);
+        const showPerms = includePrivateInvites || (viewerId && viewerId === c.id);
         return {
           id: c.id,
           name: cp?.nickname || c.name || c.username || 'Seller',
@@ -132,6 +140,7 @@ function presentStore(entry, verifiedSet, roleMap, profileMap, includePrivateInv
           ...(cp?.avatar ? { avatar: cp.avatar } : {}),
           verified: verifiedSet.has(c.id),
           role: roleMap.get(c.id) || 'member',
+          ...(showPerms ? { permissions: normalizeCoSellerPermissions(c.permissions) } : {}),
         };
       })
     : null;
@@ -179,7 +188,7 @@ async function browse(store, session, mine) {
   }
   const stores = allStores
     .filter((entry) => !mine || managedStoreIds.has(entry.id))
-    .map((entry) => presentStore(entry, verified, roleMap, profileMap, mine && entry.id === ownId));
+    .map((entry) => presentStore(entry, verified, roleMap, profileMap, mine && entry.id === ownId, ownId));
   const posts = catalog
     .filter((entry) => entry.storeId && (!mine || managedStoreIds.has(entry.storeId)))
     .map((entry) => clientPost(entry, mine ? managedStoreIds : null))
@@ -304,6 +313,18 @@ async function manageCoSeller(store, session, ownerStoreId, body) {
     if (!ID.test(memberId)) throw new InputError('Invalid co-seller ID.');
     nextCoSellers = current.filter((c) => c.id !== memberId);
     message = 'Co-seller removed.';
+  } else if (body.action === 'setCoSellerPermissions') {
+    const memberId = String(body.memberId || '').trim();
+    if (!ID.test(memberId)) throw new InputError('Invalid co-seller ID.');
+    if (!Array.isArray(body.permissions) || body.permissions.some((p) => !CO_SELLER_PERMISSIONS.includes(p))) {
+      throw new InputError('Invalid co-seller permissions.');
+    }
+    if (!current.some((c) => c.id === memberId)) {
+      throw new InputError('Co-seller not found.', 404);
+    }
+    const cleanPerms = normalizeCoSellerPermissions(body.permissions);
+    nextCoSellers = current.map((c) => (c.id === memberId ? { ...c, permissions: cleanPerms } : c));
+    message = 'Co-seller permissions updated.';
   }
 
   const updated = {
@@ -342,7 +363,15 @@ async function respondCoSellerInvite(store, session, actorStoreId, body) {
   const nextPending = pending.filter((i) => i.inviteId !== inviteId);
   const nextCoSellers =
     accept && !current.some((c) => c.id === actorStoreId)
-      ? [...current, { id: inv.id, name: inv.name, username: inv.username || '' }]
+      ? [
+          ...current,
+          {
+            id: inv.id,
+            name: inv.name,
+            username: inv.username || '',
+            permissions: [...DEFAULT_CO_SELLER_PERMISSIONS],
+          },
+        ]
       : current;
 
   const updated = {
@@ -447,11 +476,13 @@ async function discardMedia(store, urls) {
     console.warn('Marketplace image cleanup failed.');
 }
 
-async function canEditStore(store, targetStoreId, actorStoreId) {
+async function hasStorePermission(store, targetStoreId, actorStoreId, perm) {
   const shop = await store.getJson(STORE + targetStoreId);
   if (!shop) return false;
   if (shop.id === actorStoreId) return true;
-  return Array.isArray(shop.coSellers) && shop.coSellers.some((c) => c.id === actorStoreId);
+  const co = Array.isArray(shop.coSellers) ? shop.coSellers.find((c) => c.id === actorStoreId) : null;
+  if (!co) return false;
+  return normalizeCoSellerPermissions(co.permissions).includes(perm);
 }
 
 async function changePost(store, actorStoreId, body, mine) {
@@ -465,14 +496,20 @@ async function changePost(store, actorStoreId, body, mine) {
     existing = await store.getJson(POST + body.id);
     if (!existing) throw new InputError('This post no longer exists.', 404);
     targetStoreId = existing.storeId;
-    if (!(await canEditStore(store, targetStoreId, actorStoreId))) {
-      throw new InputError('You can only change your own posts.', 403);
+    const needed = deleting ? 'delete_post' : 'edit_post';
+    if (!(await hasStorePermission(store, targetStoreId, actorStoreId, needed))) {
+      throw new InputError(
+        deleting
+          ? 'You do not have permission to delete posts in this store.'
+          : 'You do not have permission to edit posts in this store.',
+        403,
+      );
     }
     if (body.updatedAt !== undefined && existing.updatedAt !== body.updatedAt) throw conflict();
   } else {
     if (typeof body.storeId === 'string' && ID.test(body.storeId)) {
-      if (!(await canEditStore(store, body.storeId, actorStoreId))) {
-        throw new InputError('You can only post in your own or tandem store.', 403);
+      if (!(await hasStorePermission(store, body.storeId, actorStoreId, 'create_post'))) {
+        throw new InputError('You do not have permission to create posts in this store.', 403);
       }
       targetStoreId = body.storeId;
     } else if (!(await store.getJson(STORE + actorStoreId))) {
@@ -563,7 +600,7 @@ export async function handleMarketplace(req, store) {
     if (!body || typeof body !== 'object') throw new InputError('Invalid JSON.');
     const storeId = storeIdFor(session);
     if (body.action === 'saveStore') return await saveStore(store, session, storeId, body);
-    if (['addCoSeller', 'removeCoSeller', 'cancelCoSellerInvite'].includes(body.action))
+    if (['addCoSeller', 'removeCoSeller', 'cancelCoSellerInvite', 'setCoSellerPermissions'].includes(body.action))
       return await manageCoSeller(store, session, storeId, body);
     if (body.action === 'respondCoSellerInvite')
       return await respondCoSellerInvite(store, session, storeId, body);

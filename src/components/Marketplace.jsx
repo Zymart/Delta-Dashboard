@@ -145,6 +145,13 @@ async function prepare(file) {
   throw Error('Choose a smaller image.');
 }
 
+const CO_SELLER_PERM_OPTIONS = [
+  ['create_post', 'Create posts'],
+  ['edit_post', 'Edit posts'],
+  ['delete_post', 'Delete posts'],
+  ['chat', 'Chat & deals'],
+];
+
 function TandemManager({ store, save, close }) {
   const [username, setUsername] = useState('');
   const [busy, setBusy] = useState(false);
@@ -186,6 +193,25 @@ function TandemManager({ store, save, close }) {
     }
   }
 
+  async function togglePerm(member, permId) {
+    if (busy) return;
+    const current = Array.isArray(member.permissions)
+      ? member.permissions
+      : ['create_post', 'edit_post', 'chat'];
+    const next = current.includes(permId) ? current.filter((p) => p !== permId) : [...current, permId];
+    setBusy(true);
+    setError('');
+    setInfo('');
+    try {
+      await save({ action: 'setCoSellerPermissions', memberId: member.id, permissions: next }, { keepOpen: true });
+      setInfo(`Updated permissions for ${member.name}.`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function cancelInvite(inviteId) {
     if (busy) return;
     setBusy(true);
@@ -201,10 +227,10 @@ function TandemManager({ store, save, close }) {
   }
 
   return (
-    <Dialog title={`Tandem Sellers (${totalSellers} / 5)`} close={close} busy={busy}>
+    <Dialog title={`Tandem Sellers (${totalSellers} / 5)`} close={close} busy={busy} wide>
       <div className="editor space-y-4">
         <p className="muted text-xs leading-5">
-          Invite up to 4 co-sellers (5 sellers total). Invited users get a notification where they can accept or reject before joining your store.
+          Invite up to 4 co-sellers (5 sellers total) and customize what each co-seller is allowed to do in your store.
         </p>
         <div className="divide-y divide-white/10 rounded-xl border border-white/10 bg-black/15">
           <div className="bar p-3">
@@ -214,28 +240,56 @@ function TandemManager({ store, save, close }) {
               {store.username && <span className="muted font-mono text-xs">@{store.username}</span>}
             </span>
             <span className="rounded-md bg-amber-400/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
-              Main Owner
+              Main Owner · Full access
             </span>
           </div>
-          {coSellers.map((c) => (
-            <div className="bar p-3" key={c.id}>
-              <span className="flex min-w-0 items-center gap-2">
-                <ProfileAvatar src={c.avatar} name={c.name} size="sm" />
-                <span className="truncate font-medium text-white">{c.name}</span>
-                {c.username && <span className="muted font-mono text-xs">@{c.username}</span>}
-                <RoleTitleBadge role={c.role} verified={c.verified} />
-              </span>
-              <button
-                type="button"
-                className="btn plain error !min-h-8 !px-2 text-xs"
-                disabled={busy}
-                onClick={() => remove(c.id)}
-              >
-                <Trash2 size={14} />
-                Remove
-              </button>
-            </div>
-          ))}
+          {coSellers.map((c) => {
+            const perms = Array.isArray(c.permissions) ? c.permissions : ['create_post', 'edit_post', 'chat'];
+            return (
+              <div className="space-y-2.5 p-3" key={c.id}>
+                <div className="bar">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <ProfileAvatar src={c.avatar} name={c.name} size="sm" />
+                    <span className="truncate font-medium text-white">{c.name}</span>
+                    {c.username && <span className="muted font-mono text-xs">@{c.username}</span>}
+                    <RoleTitleBadge role={c.role} verified={c.verified} />
+                  </span>
+                  <button
+                    type="button"
+                    className="btn plain error !min-h-8 !px-2 text-xs"
+                    disabled={busy}
+                    onClick={() => remove(c.id)}
+                  >
+                    <Trash2 size={14} />
+                    Remove
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {CO_SELLER_PERM_OPTIONS.map(([permId, label]) => {
+                    const active = perms.includes(permId);
+                    return (
+                      <button
+                        key={permId}
+                        type="button"
+                        disabled={busy}
+                        aria-pressed={active}
+                        onClick={() => togglePerm(c, permId)}
+                        className={
+                          'inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition ' +
+                          (active
+                            ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-200'
+                            : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:border-white/25 hover:text-zinc-200')
+                        }
+                      >
+                        {active && <Check size={12} />}
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
           {pendingInvites.map((inv) => (
             <div className="bar p-3" key={inv.inviteId}>
               <span className="flex min-w-0 items-center gap-2">
@@ -454,7 +508,7 @@ function PaymentMethods({ methods, onChange }) {
 
 // A seller can also open the editor from the public storefront. Always load
 // their private copy before editing so an update cannot erase hidden details.
-function PrivateEditor({ id, save, cancel }) {
+function PrivateEditor({ id, canDelete = true, save, cancel }) {
   const [post, setPost] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -470,7 +524,7 @@ function PrivateEditor({ id, save, cancel }) {
       });
     return () => controller.abort();
   }, [id]);
-  if (post) return <PostForm post={post} save={save} cancel={cancel} />;
+  if (post) return <PostForm post={post} canDelete={canDelete} save={save} cancel={cancel} />;
   return (
     <Dialog title="Edit post" close={cancel}>
       <p role="status" className="editor">
@@ -545,7 +599,7 @@ function PostChoices({ options, onChange }) {
   );
 }
 
-function PostForm({ post, storeId, save, cancel }) {
+function PostForm({ post, storeId, canDelete = true, save, cancel }) {
   const [banner, setBanner] = useState(post?.banner || '');
   const [images, setImages] = useState(post?.images || []);
   const [price, setPrice] = useState(post?.price ?? '');
@@ -775,7 +829,7 @@ function PostForm({ post, storeId, save, cancel }) {
           </div>
         ) : (
           <div className="form-actions sticky bottom-0 bg-[var(--panel)] pb-4">
-            {post && (
+            {post && canDelete && (
               <button
                 type="button"
                 aria-label="Delete"
@@ -1250,7 +1304,17 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
           s.id === myStore?.id ||
           (currentProfileId && (s.id === currentProfileId || s.coSellers?.some((c) => c.id === currentProfileId)))),
     );
+  const storePermOf = (s, perm) => {
+    if (!s) return false;
+    if (currentProfileId && s.id === currentProfileId) return true;
+    if (!currentProfileId && s.id === myStore?.id) return true;
+    const co = s.coSellers?.find((c) => c.id === currentProfileId);
+    if (!co) return false;
+    const perms = Array.isArray(co.permissions) ? co.permissions : ['create_post', 'edit_post', 'chat'];
+    return perms.includes(perm);
+  };
   const manage = canManageStore(store);
+  const canCreateInActive = store ? storePermOf(store, 'create_post') : Boolean(myStore);
   const isMainStoreOwner = Boolean(
     store && ((mine && store.id === myStore?.id && (!currentProfileId || store.id === currentProfileId)) || (currentProfileId && store.id === currentProfileId)),
   );
@@ -1304,10 +1368,12 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
           )}
           {(!store || manage) &&
             (myStore || (mine && activeMineStore) ? (
-              <button className="btn primary" onClick={newPost}>
-                <Plus size={18} />
-                New post
-              </button>
+              canCreateInActive && (
+                <button className="btn primary" onClick={newPost}>
+                  <Plus size={18} />
+                  New post
+                </button>
+              )
             ) : (
               <button
                 className="btn primary"
@@ -1424,7 +1490,7 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
                   )}
                 </span>
               </button>
-              {manage && (
+              {manage && storePermOf(byId.get(p.storeId), 'edit_post') && (
                 <button
                   className="edit-post"
                   aria-label={'Edit ' + p.name}
@@ -1469,9 +1535,20 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
       )}
       {modal?.type === 'post' &&
         (selected && !mine ? (
-          <PrivateEditor id={selected.id} cancel={close} save={save} />
+          <PrivateEditor
+            id={selected.id}
+            canDelete={storePermOf(byId.get(selected.storeId), 'delete_post')}
+            cancel={close}
+            save={save}
+          />
         ) : (
-          <PostForm post={selected} storeId={store?.id || myStore?.id} cancel={close} save={save} />
+          <PostForm
+            post={selected}
+            storeId={store?.id || myStore?.id}
+            canDelete={selected ? storePermOf(byId.get(selected.storeId), 'delete_post') : true}
+            cancel={close}
+            save={save}
+          />
         ))}
       {modal?.type === 'buy' && authenticated && !canManageStore(byId.get(selected.storeId)) && (
         <Buy
@@ -1499,7 +1576,7 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
             visit(selected.storeId);
             window.scrollTo(0, 0);
           }}
-          edit={canManageStore(byId.get(selected.storeId)) ? () => open({ type: 'post', post: selected }) : null}
+          edit={storePermOf(byId.get(selected.storeId), 'edit_post') ? () => open({ type: 'post', post: selected }) : null}
         />
       )}
     </>

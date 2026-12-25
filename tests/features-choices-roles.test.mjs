@@ -367,6 +367,25 @@ test('Profiles, public background, marketplace QR methods, tandem co-sellers (up
   assert.equal(coReply.deal.role, 'seller');
   assert.equal(coReply.deal.messages.length, 2);
 
+  // Main store owner can configure co-seller permissions (e.g. block delete_post, revoke chat, re-enable)
+  await call('staff', { action: 'deletePost', id: created.post.id }, handleMarketplace, '?mine=1', 403);
+  const staffStoreId = myShop.store.id;
+  const coInfo = (await call('support', null, handleMarketplace, '?mine=1')).myStore.coSellers[0];
+  await call(
+    'support',
+    { action: 'setCoSellerPermissions', memberId: coInfo.id, permissions: ['create_post', 'edit_post'] },
+    handleMarketplace,
+  );
+  // With 'chat' removed, co-seller cannot access deal chat
+  await call('staff', null, handleDeals, '?id=' + bought.deal.id, 404);
+  // Restore 'chat' permission -> co-seller immediately regains chat access
+  await call(
+    'support',
+    { action: 'setCoSellerPermissions', memberId: coInfo.id, permissions: ['create_post', 'edit_post', 'chat'] },
+    handleMarketplace,
+  );
+  assert.ok(staffStoreId);
+
   // Co-seller marks Done, both Buyer & Seller vouch, then Co-seller closes (wiping attachments!)
   await call('staff', { action: 'complete', id: bought.deal.id }, handleDeals);
   await call('buyer', { action: 'vouch', id: bought.deal.id, seller: { rating: 5, text: 'Legit tandem!' } }, handleDeals);

@@ -41,7 +41,15 @@ function requireId(value) {
   return value;
 }
 
-function roleOf(deal, actor) {
+function coSellerCanChat(shop, actorId) {
+  if (!shop || !Array.isArray(shop.coSellers)) return false;
+  const co = shop.coSellers.find((c) => c.id === actorId);
+  if (!co) return false;
+  if (!Array.isArray(co.permissions)) return true;
+  return co.permissions.includes('chat');
+}
+
+function roleOf(deal, actor, shopMap = null) {
   if (deal.kind === 'store_order') {
     if (deal.buyer.id === actor.id) return 'buyer';
     if (actor.owner) return 'owner';
@@ -49,7 +57,10 @@ function roleOf(deal, actor) {
     return null;
   }
   if (deal.buyer.id === actor.id) return 'buyer';
-  if (deal.seller.id === actor.id || (Array.isArray(deal.coSellerIds) && deal.coSellerIds.includes(actor.id))) {
+  if (deal.seller.id === actor.id) return 'seller';
+  if (shopMap) {
+    if (coSellerCanChat(shopMap.get(deal.seller.id), actor.id)) return 'seller';
+  } else if (Array.isArray(deal.coSellerIds) && deal.coSellerIds.includes(actor.id)) {
     return 'seller';
   }
   if (deal.midman?.id === actor.id && actor.canClaim) return 'midman';
@@ -86,8 +97,8 @@ function allowed(deal, role) {
   }
 }
 
-function present(deal, actor, detail = false, profileMap = null) {
-  const role = roleOf(deal, actor);
+function present(deal, actor, detail = false, profileMap = null, shopMap = null) {
+  const role = roleOf(deal, actor, shopMap);
   if (!role) return null;
   const { id, name, quantity, price, createdAt, updatedAt, status } = deal;
   const buyerProf = profileMap?.get(deal.buyer.id);
@@ -144,8 +155,11 @@ async function buy(store, actor, body) {
   if (!post) throw new DealError('This listing is no longer available.', 404);
   const [shop, history] = await Promise.all([store.getJson(SHOP + post.storeId), store.listJson(DEAL)]);
   if (!shop) throw new DealError('Store unavailable.', 404);
-  const coSellerIds = Array.isArray(shop.coSellers) ? shop.coSellers.map((c) => c.id) : [];
-  if (post.storeId === actor.id || coSellerIds.includes(actor.id)) {
+  const coSellerIds = Array.isArray(shop.coSellers)
+    ? shop.coSellers.filter((c) => !Array.isArray(c.permissions) || c.permissions.includes('chat')).map((c) => c.id)
+    : [];
+  const allCoSellerIds = Array.isArray(shop.coSellers) ? shop.coSellers.map((c) => c.id) : [];
+  if (post.storeId === actor.id || allCoSellerIds.includes(actor.id)) {
     throw new DealError('You cannot buy your own listing.', 403);
   }
   const { quantity, methodIndex, midman, optionIndex } = body;
@@ -251,9 +265,9 @@ async function deleteDealMedia(store, messages) {
   await Promise.allSettled(ids.map((id) => store.deleteKey(DEAL_MEDIA + id)));
 }
 
-async function readDealMedia(store, actor, dealId, mediaId) {
+async function readDealMedia(store, actor, dealId, mediaId, shopMap) {
   const deal = await store.getJson(DEAL + requireId(dealId));
-  if (!deal || !roleOf(deal, actor)) throw new DealError('Attachment unavailable.', 404);
+  if (!deal || !roleOf(deal, actor, shopMap)) throw new DealError('Attachment unavailable.', 404);
   if (!validId.test(mediaId)) throw new DealError('Attachment not found.', 404);
   const file = await store.getJson(DEAL_MEDIA + mediaId);
   if (!file || file.dealId !== deal.id) throw new DealError('Attachment not found.', 404);
@@ -307,12 +321,12 @@ async function complete(store, deal) {
   throw new DealError('Stock is changing. Retry completion.', 409);
 }
 
-async function change(store, actor, body) {
+async function change(store, actor, body, shopMap) {
   if (body.action === 'buy') return buy(store, actor, body);
   const key = DEAL + requireId(body.id);
   for (let attempt = 0; attempt < 4; attempt++) {
     const deal = await store.getJson(key);
-    const role = deal && roleOf(deal, actor);
+    const role = deal && roleOf(deal, actor, shopMap);
     if (!role) throw new DealError('Transaction unavailable.', 404);
     if (!allowed(deal, role).includes(body.action)) throw new DealError('This action is unavailable.', 403);
     switch (body.action) {
@@ -429,21 +443,23 @@ export async function handleDeals(req, store) {
       name: displayName || username || 'Member',
       username: username || '',
     };
+    const shops = await store.listJson(SHOP);
+    const shopMap = new Map(shops.map((s) => [s.id, s]));
     if (req.method === 'GET') {
       if (query.has('media') && query.has('deal')) {
-        return await readDealMedia(store, actor, query.get('deal'), query.get('media'));
+        return await readDealMedia(store, actor, query.get('deal'), query.get('media'), shopMap);
       }
       if (query.has('id')) {
         const [record, profileMap] = await Promise.all([
           store.getJson(DEAL + requireId(query.get('id'))),
           getPublicProfileMap(store),
         ]);
-        const deal = record && present(record, actor, true, profileMap);
+        const deal = record && present(record, actor, true, profileMap, shopMap);
         if (!deal) throw new DealError('Transaction unavailable.', 404);
         return json({ deal });
       }
       const deals = (await store.listJson(DEAL))
-        .map((d) => present(d, actor))
+        .map((d) => present(d, actor, false, null, shopMap))
         .filter(Boolean)
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       return json({ deals });
@@ -456,10 +472,10 @@ export async function handleDeals(req, store) {
     const body = await req.json().catch(() => null);
     if (!body || typeof body.action !== 'string') throw new DealError('Invalid action.');
     const [updatedDeal, profileMap] = await Promise.all([
-      change(store, actor, body),
+      change(store, actor, body, shopMap),
       getPublicProfileMap(store),
     ]);
-    return json({ deal: present(updatedDeal, actor, true, profileMap) });
+    return json({ deal: present(updatedDeal, actor, true, profileMap, shopMap) });
   } catch (error) {
     if (error instanceof DealError) return json({ error: error.message }, error.status);
     console.error('Transaction error', error?.name);
