@@ -985,12 +985,32 @@ function Transaction({ id, onSelect, refresh }) {
                 </p>
               )}
               {deal.status === 'completed' && (
-                <div className="mt-4 space-y-1.5 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">
+                <div className="mt-4 space-y-2 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">
+                  <p className="flex items-center gap-1.5 font-semibold text-emerald-300">
+                    <CheckCircle2 size={14} /> Done Transaction confirmed
+                  </p>
                   <p className="font-semibold">Required vouches before closing:</p>
                   <p>
                     Buyer vouch: <b>{deal.buyerVouched ? 'Done' : 'Pending'}</b> · Seller vouch:{' '}
                     <b>{deal.sellerVouched ? 'Done' : 'Pending'}</b>
                   </p>
+                  {(deal.role === 'midman' || deal.role === 'owner' || (!deal.mediated && deal.role === 'seller')) && (
+                    <>
+                      <p className="text-amber-200/80">
+                        Waiting for the buyer and seller to click <b>Leave two vouches</b> on their screen. Close
+                        Transaction unlocks automatically once both vouch.
+                      </p>
+                      <button
+                        type="button"
+                        disabled
+                        className="btn mt-1 w-full cursor-not-allowed opacity-55"
+                        title="Waiting for both buyer and seller to submit their vouches"
+                      >
+                        <LockKeyhole size={15} />
+                        Close Transaction (waiting for vouches)
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
               {deal.status === 'vouched' && (
