@@ -156,7 +156,7 @@
   pointer-events: none;
   inset: 100% 0 auto;
   height: 26px;
-  background: url('/festoon.svg') repeat-x center top / auto 100%;
+  background: url('/festoon.svg?v=2') repeat-x center top / auto 100%;
 }
 [data-season='new-year'] .topbar {
   box-shadow: 0 1px 20px #b397fa33;
@@ -175,7 +175,7 @@
   color: var(--gilt);
   background: linear-gradient(to bottom, #ffcd7324, transparent);
 }
-.shell[data-season] .phone-tabs button:is([aria-current], .in-menu)::before {
+.shell[data-season] .phone-tab-marker::before {
   background: var(--gilt);
   box-shadow: 0 1px 11px #f9cb6b99;
 }
@@ -364,7 +364,7 @@
   right: -1px;
   height: 100%;
   aspect-ratio: 5 / 2;
-  background: url('/winter.svg') no-repeat center / cover;
+  background: url('/winter.svg?v=2') no-repeat center / cover;
   mask-image: linear-gradient(90deg, transparent, black 25%);
 }
 .holiday-glow {
@@ -407,6 +407,114 @@
   to {
     transform: translateY(160px);
   }
+}
+
+.sky-launch, .sky-stage {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+}
+.sky-launch {
+  cursor: pointer;
+  outline-offset: -4px;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.sky-launch svg {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  color: #fff3c7;
+  background: #2c1029aa;
+  border: 1px solid #ffefbf90;
+  border-radius: 50%;
+  transition: transform .25s var(--settle), background-color .2s;
+}
+.sky-launch:is(:hover, :focus-visible) svg {
+  transform: rotate(12deg) scale(1.1);
+  background-color: #621d46;
+}
+.sky-launch:active svg { transform: scale(.85); }
+.sky-stage, .sky-launch svg { pointer-events: none; }
+.sky-burst, .sky-burst i, .sky-burst::before {
+  position: absolute;
+  display: block;
+}
+.sky-burst i {
+  width: 9px;
+  height: 2px;
+  border-radius: 100%;
+  background: linear-gradient(to right, transparent, currentColor 76%, white);
+  box-shadow: 0 0 6px currentColor;
+}
+.sky-burst::before {
+  content: '';
+  inset: -34px;
+  background: radial-gradient(circle, #fffde8 2%, #ffd78399 14%, transparent 70%);
+  animation: burst-glow 460ms ease-out both;
+}
+.sky-comet {
+  position: absolute;
+  left: 74%;
+  top: 34%;
+  width: clamp(92px, 15vw, 202px);
+  height: 1px;
+  background: linear-gradient(90deg, #fff2be, #ffd37550 38%, transparent);
+  opacity: 0;
+}
+.sky-comet::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  width: 4px;
+  height: 3px;
+  border-radius: 50%;
+  background: #fffbe6;
+  box-shadow: 0 0 6px #fffac7, 0 0 14px #ffb15e;
+}
+.sky-comet + .sky-comet { left: 38%; top: 55%; }
+@media (prefers-reduced-motion: no-preference) {
+  /* Embedded SVG images don't consistently inherit the host motion setting.
+     Opt in from the page and keep the unfragmented illustrations still. */
+  .holiday-scene { background-image: url('/winter.svg?v=2#motion'); }
+  [data-season='christmas'] .topbar::after { background-image: url('/festoon.svg?v=2#motion'); }
+  .sky-comet { animation: sky-flight 14s 1.8s linear infinite; }
+  .sky-comet + .sky-comet { animation-delay: 8s; }
+  .holiday-greeting p { animation: greeting-in 620ms var(--settle) backwards; }
+  .holiday-greeting div { animation: greeting-in 520ms 155ms var(--ease-out) backwards; }
+  .holiday-glow::after {
+    content: '';
+    position: absolute;
+    left: 48%;
+    top: 12%;
+    width: 34%;
+    height: 88%;
+    background: radial-gradient(ellipse, #ffde803b, transparent 70%);
+    animation: amber-haze 5.2s ease-in-out infinite alternate;
+  }
+}
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .sky-launch, .sky-comet { display: none; }
+}
+@keyframes amber-haze {
+  from { transform: translateX(-20%) scale(.9); opacity: .35; }
+  to { transform: translateX(42%) scale(1.35); }
+}
+@keyframes greeting-in {
+  from { transform: translateY(13px) scale(.95); opacity: 0; }
+}
+@keyframes burst-glow {
+  from { transform: scale(.2); opacity: 1; }
+  to { transform: scale(1.35); opacity: 0; }
+}
+@keyframes sky-flight {
+  0% { transform: rotate(-24deg) translateX(75%); opacity: 0; }
+  2% { opacity: .88; }
+  9%, 100% { transform: rotate(-24deg) translateX(-235%); opacity: 0; }
 }
 .holiday-greeting {
   position: relative;

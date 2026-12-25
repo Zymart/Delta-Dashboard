@@ -1,0 +1,128 @@
+/* Tactile feedback stays with the controls, including outside the holiday season. */
+.shell {
+  --ease-out: cubic-bezier(.2, .75, .22, 1);
+  --settle: cubic-bezier(.2, .87, .3, 1.18);
+}
+.store-sections {
+  display: grid;
+  grid-template-columns: 18% 41% 41%;
+  position: relative;
+  width: min(100%, 312px);
+  background: #ffffff08;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.store-sections button {
+  position: relative;
+  min-height: 44px;
+  font-size: 12px;
+  font-weight: 630;
+  color: #d7d4dc;
+  border-radius: inherit;
+}
+.store-sections button[aria-pressed='true'] {
+  color: var(--button-ink, #220e16);
+}
+.store-sections::before {
+  content: '';
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: calc(18% - 8px);
+  border-radius: 10px;
+  background: var(--button-fill, var(--accent));
+  border: 1px solid var(--button-edge, transparent);
+  box-shadow: 0 2px 10px var(--button-glow, #ff686e28);
+}
+.store-sections[data-section='official']::before {
+  left: calc(18% + 4px);
+  width: calc(41% - 8px);
+}
+.store-sections[data-section='market']::before {
+  left: calc(59% + 4px);
+  width: calc(41% - 8px);
+}
+@media (max-width: 580px) {
+  .store-sections { width: 100%; }
+}
+@media (forced-colors: active) {
+  .store-sections button[aria-pressed='true'] { box-shadow: inset 0 0 0 2px Highlight; outline: 1px solid Highlight; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .store-sections::before {
+    transition: left 260ms var(--ease-out), width 260ms var(--ease-out);
+  }
+  .phone-tab-marker {
+    transition: transform 330ms var(--settle);
+  }
+  :is(.nav-link[aria-current], .phone-tabs [aria-current], .switch [aria-pressed='true']) svg {
+    animation: icon-spring 360ms var(--ease-out);
+  }
+  .page-title, .notice, .market-heading, main .empty {
+    animation: rise-in 260ms var(--ease-out);
+  }
+  .listings > .listing {
+    animation: rise-in 340ms var(--ease-out) backwards;
+    transition: border-color 190ms, translate 210ms var(--ease-out);
+  }
+  .listings > .listing:nth-child(2) { animation-delay: 45ms; }
+  .listings > .listing:nth-child(3) { animation-delay: 90ms; }
+  .listings > .listing:nth-child(n + 4) { animation-delay: 125ms; }
+  .drawer[open] { animation: drawer-in 270ms var(--ease-out); }
+  .modal[open] { animation: dialog-in 250ms var(--ease-out); }
+  dialog[open]::backdrop { animation: scrim-in 190ms ease-out; }
+  .drawer[open] .nav-group { animation: rise-in 260ms 65ms var(--ease-out) backwards; }
+  .drawer[open] .nav-group + .nav-group { animation-delay: 110ms; }
+  .shell :is(.btn, .cta-primary, .cta-secondary, .icon-btn, .nav-link, .phone-tabs button) {
+    transition: color 160ms, border-color 160ms, background-color 160ms, box-shadow 160ms,
+      filter 160ms, scale 190ms var(--settle);
+  }
+  .shell :is(.btn, .cta-primary, .cta-secondary, .icon-btn, .nav-link, .phone-tabs button):not(:disabled):active {
+    scale: .962;
+    transition-duration: 75ms;
+  }
+  .shell :is(.btn.primary, .cta-primary) {
+    position: relative;
+    overflow: hidden;
+  }
+  .shell :is(.btn.primary, .cta-primary)::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    inset: -40% 0;
+    background: linear-gradient(108deg, transparent 35%, #fffee254 49%, #fffee219 54%, transparent 65%);
+    transform: translateX(-100%);
+  }
+  .shell :is(.btn.primary, .cta-primary):focus-visible::after {
+    animation: light-pass 620ms var(--ease-out);
+  }
+}
+@media (max-width: 580px) and (prefers-reduced-motion: no-preference) {
+  .modal[open] { animation: sheet-in 300ms var(--ease-out); }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .shell :is(.btn.primary, .cta-primary):hover:not(:disabled)::after {
+    animation: light-pass 650ms var(--ease-out);
+  }
+  .shell .listing:hover { translate: 0 -3px; }
+  .product-art img:last-child, .plan-art .pass, .nav-link svg, .brand svg {
+    transition: transform 360ms var(--ease-out);
+  }
+  .listing:hover .product-art img:last-child { transform: scale(1.035); }
+  .listing:hover .plan-art .pass { transform: rotate(-4deg) translateY(-3%) scale(1.04); }
+  .nav-link:not([aria-current]):hover svg { transform: translateX(2px) rotate(-8deg); }
+  .brand:hover svg { transform: rotate(-9deg) scale(1.07); }
+}
+@keyframes icon-spring {
+  0% { transform: scale(.82); }
+  42% { transform: translateY(-2px) scale(1.14) rotate(-7deg); }
+  72% { transform: rotate(3deg); }
+}
+@keyframes rise-in {
+  from { transform: translateY(11px); opacity: 0; }
+}
+@keyframes light-pass { to { transform: translateX(100%); } }
+@keyframes drawer-in { from { transform: translateX(-100%); } }
+@keyframes scrim-in { from { opacity: 0; } }
+@keyframes dialog-in { from { transform: translateY(14px) scale(.97); opacity: 0; } }
+@keyframes sheet-in { from { transform: translateY(22%); opacity: 0; } }

@@ -192,7 +192,7 @@
     bottom: 0;
     inset-inline: 0;
     z-index: 24;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--tab-count), minmax(0, 1fr));
     height: var(--tab-height);
     padding: 0 max(4px, env(safe-area-inset-right)) var(--safe-bottom) max(4px, env(safe-area-inset-left));
     background: #111216fa;
@@ -220,10 +220,23 @@
     color: #ff7b81;
     background: radial-gradient(ellipse at top, var(--soft), transparent 72%);
   }
-  .phone-tabs button:is([aria-current], .in-menu)::before {
-    content: '';
-    position: absolute;
+  .phone-tab-marker {
+    grid-column: 1 / 2;
+    grid-row: 1 / 2;
+    pointer-events: none;
+    position: relative;
     top: -1px;
+    z-index: 1;
+    height: 3px;
+    transform: translateX(calc(var(--tab-index) * 100%));
+  }
+  .phone-tabs button:first-of-type {
+    grid-area: 1 / 1;
+  }
+  .phone-tab-marker::before {
+    content: '';
+    display: block;
+    margin-inline: auto;
     width: 35%;
     height: 3px;
     border-radius: 0 0 8px 8px;

@@ -1,4 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 264 32">
+<svg id="motion" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 264 32">
+  <style>
+    :target use { animation: lights 3.8s ease-in-out infinite }
+    :target use:nth-of-type(4n+2) { animation-delay: -.95s }
+    :target use:nth-of-type(4n+3) { animation-delay: -1.9s }
+    :target use:nth-of-type(4n) { animation-delay: -2.85s }
+    @keyframes lights { 0%, 100% { opacity: 1 } 50% { opacity: .38 } }
+  </style>
   <defs>
     <radialGradient id="glow">
       <stop stop-color="currentColor" stop-opacity=".95"/>

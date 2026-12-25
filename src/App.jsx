@@ -41,6 +41,7 @@ import { useDeals, DealAlerts } from './components/DealAlerts.jsx';
 import { request } from './lib/api.js';
 import { Brand, FestiveBanner, useHoliday } from './components/Holiday.jsx';
 import './mobile.css';
+import './motion.css';
 
 const pages = {
   '/products': ['Store & Market', ShoppingBag, 'Explore'],
@@ -187,6 +188,7 @@ export default function App() {
   const tabRoutes = ready
     ? ['/products', '/giveaways', '/transactions', '/referrals']
     : ['/products', '/giveaways', '/vouches'];
+  const activeTab = tabRoutes.includes(path) && !sidebar ? tabRoutes.indexOf(path) : tabRoutes.length;
   const tabLabels = {
     '/products': 'Store',
     '/transactions': 'Deals',
@@ -473,7 +475,7 @@ export default function App() {
           <div className="space-y-8">
             <div className="bar flex-wrap gap-3">
               <h1 className="page-title">Store & Marketplace</h1>
-              <div className="flex flex-wrap gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-1">
+              <div className="store-sections" data-section={storeSection} role="group" aria-label="Store sections">
                 {[
                   ['all', 'All'],
                   ['official', 'Official Store'],
@@ -483,12 +485,7 @@ export default function App() {
                     key={id}
                     type="button"
                     onClick={() => setStoreSection(id)}
-                    className={
-                      'cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition ' +
-                      (storeSection === id
-                        ? 'bg-[#ff686e] text-white'
-                        : 'text-zinc-300 hover:bg-white/5 hover:text-white')
-                    }
+                    aria-pressed={storeSection === id}
                   >
                     {label}
                   </button>
@@ -538,7 +535,12 @@ export default function App() {
       className={'shell' + (compact ? ' collapsed' : '') + (showTabs ? ' has-tabs' : '')}
       data-season={holiday?.theme}
     >
-      {holiday && <div className="season-sky" aria-hidden="true" />}
+      {holiday && (
+        <div className="season-sky" aria-hidden="true">
+          <i className="sky-comet" />
+          <i className="sky-comet" />
+        </div>
+      )}
       <aside className="sidebar">{sidebarContent(false)}</aside>
       <dialog
         className="sidebar drawer"
@@ -659,7 +661,12 @@ export default function App() {
           {content()}
         </main>
         {showTabs && (
-          <nav className="phone-tabs" aria-label="Quick navigation">
+          <nav
+            className="phone-tabs"
+            aria-label="Quick navigation"
+            style={{ '--tab-count': tabRoutes.length + 1, '--tab-index': activeTab }}
+          >
+            <span className="phone-tab-marker" aria-hidden="true" />
             {tabRoutes.map((route) => {
               const [label, Icon] = pages[route];
               return (
