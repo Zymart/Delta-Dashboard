@@ -186,6 +186,7 @@ export async function handleMe(req, store) {
       }
       const signed = signLiveToken({
         role: 'viewer',
+        signer: rawConfig.liveRelaySigner,
         key: owned.key,
         accountId: session.accountId || session.discordId || '',
         ttlSec: 900, // 15-minute strict single-key session

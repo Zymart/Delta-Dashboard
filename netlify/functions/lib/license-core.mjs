@@ -299,6 +299,7 @@ export async function verifyLicenseActivation({
   const liveDeviceSigned = liveRelayUrl
     ? signLiveToken({
         role: 'device',
+        signer: globalConfig.liveRelaySigner,
         key: record.key,
         hwidHash: record.hwidBinding.hardwareHash || hardwareHash,
         label: record.hwidBinding.deviceLabel || deviceLabel,

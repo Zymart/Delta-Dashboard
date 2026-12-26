@@ -524,6 +524,7 @@ export async function getGlobalConfig(store) {
     discordInviteUpdatedAt: stored.discordInviteUpdatedAt || null,
     liveRelayUrl: stored.liveRelayUrl || '',
     liveRelayUpdatedAt: stored.liveRelayUpdatedAt || null,
+    liveRelaySigner: stored.liveRelaySigner || '',
     extraOwnerDiscordIds: Array.isArray(stored.extraOwnerDiscordIds) ? stored.extraOwnerDiscordIds : [],
     appKillSwitch: Boolean(stored.appKillSwitch),
     appKillMessage:

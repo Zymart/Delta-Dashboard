@@ -98,8 +98,6 @@ export default function App() {
   const [sidebar, setSidebar] = useState(false);
   const [compact, setCompact] = useState(false);
   const [discordModal, setDiscordModal] = useState(false);
-  const isMobileApk =
-    typeof navigator !== 'undefined' && navigator.userAgent.includes('ReLifeMobileApp');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const drawer = useRef(null);
@@ -185,8 +183,6 @@ export default function App() {
   const [title, , section] = pages[path] || ['Account'];
   const discordInviteUrl = config.discordInviteUrl || config.supportDiscordUrl || '';
   const discordServerName = config.discordServerName || 'ReLife Discord Server';
-  const mobileApkUrl =
-    config.mobileApkUrl || 'https://github.com/Zymart/Delta-Dashboard/releases/latest/download/ReLife-Mobile.apk';
   const name = user?.globalName || user?.username || user?.email || 'Account';
   const unread =
     notifications.filter(
@@ -334,18 +330,6 @@ export default function App() {
           </nav>
         )}
         <div className="side-foot">
-          {!isMobileApk && (
-            <a
-              href={mobileApkUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="nav-link text-cyan-200 hover:text-white"
-            >
-              <Smartphone size={18} />
-              Mobile App APK
-              <ArrowUpRight size={15} className="ml-auto" />
-            </a>
-          )}
           {config.clonerApkUrl && (
             <a href={config.clonerApkUrl} className="nav-link">
               <Download size={18} />

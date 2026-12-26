@@ -90,7 +90,7 @@ function License({ license: l, onResetHwid, busyKey, watching, onToggleWatch }) 
         <div className="space-y-3 border-t border-white/10 pt-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-zinc-300">
-              Live cloud phone preview (private to this dedicated key)
+              Private Roblox clone preview
             </span>
             <button
               type="button"

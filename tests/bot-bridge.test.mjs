@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { handleBotBridge, RELEASE_NOTES_CHANNEL_ID } from '../netlify/functions/bot-bridge.mjs';
 import { handleEvents } from '../netlify/functions/client-events.mjs';
 import { handleMe } from '../netlify/functions/me.mjs';
 import { signSession } from '../netlify/functions/lib/crypto.mjs';
-import { roomIdForKey } from '../netlify/functions/lib/live-token.mjs';
-import { assignStaff, setStaffPermissions } from '../netlify/functions/lib/roles.mjs';
-import { attachKeyToUser, createMemoryStore, getSessionSecret, saveAccount } from '../netlify/functions/lib/store.mjs';
+import { verifyLicenseActivation } from '../netlify/functions/lib/license-core.mjs';
+import { roomIdForKey, signLiveToken } from '../netlify/functions/lib/live-token.mjs';
+import { assignStaff, publicConfig, setStaffPermissions } from '../netlify/functions/lib/roles.mjs';
+import { attachKeyToUser, createMemoryStore, getGlobalConfig, getSessionSecret, saveAccount } from '../netlify/functions/lib/store.mjs';
 
 const BOT_SECRET = 'test-relife-bot-secret-12345';
 const OWNER_ID = '111111111111111111';
@@ -58,7 +60,20 @@ async function setupEnv(t) {
     return { status: res.status, data: await res.json() };
   }
 
-  return { store, callBot };
+  async function callMeAs(accountId, payload) {
+    const token = signSession({ accountId, tokenVersion: 1, exp: Date.now() + 60_000 }, getSessionSecret());
+    const res = await handleMe(
+      new Request('https://example.test/api/me', {
+        method: 'POST',
+        headers: { cookie: `delta_session=${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      }),
+      store,
+    );
+    return { status: res.status, data: await res.json() };
+  }
+
+  return { store, callBot, callMeAs };
 }
 
 test('bot-bridge rejects missing or wrong secret', async (t) => {
@@ -203,7 +218,7 @@ test('Staff can approve orders & DM buyer, but only Owner can push updates to re
 });
 
 test('Live device relay strictly isolates each device to its dedicated key owner only', async (t) => {
-  const { store, callBot } = await setupEnv(t);
+  const { store, callBot, callMeAs } = await setupEnv(t);
 
   // Bot publishes live relay URL (https:// automatically normalized to wss://)
   const badRelay = await callBot({ action: 'updateLiveRelay', relayUrl: 'http://insecure.test' });
@@ -226,19 +241,6 @@ test('Live device relay strictly isolates each device to its dedicated key owner
   });
   await attachKeyToUser(store, { accountId: 'acc_buyer', discordId: BUYER_ID, key: keyA });
 
-  async function callMeAs(accountId, payload) {
-    const token = signSession({ accountId, tokenVersion: 1, exp: Date.now() + 60_000 }, getSessionSecret());
-    const res = await handleMe(
-      new Request('https://example.test/api/me', {
-        method: 'POST',
-        headers: { cookie: `delta_session=${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
-      }),
-      store,
-    );
-    return { status: res.status, data: await res.json() };
-  }
-
   // Dedicated key owner (acc_buyer) CAN mint a watch token strictly scoped to sha256(keyA)
   const ok = await callMeAs('acc_buyer', { action: 'getLiveWatchToken', key: keyA });
   assert.equal(ok.status, 200);
@@ -254,4 +256,73 @@ test('Live device relay strictly isolates each device to its dedicated key owner
   assert.equal(staffTry.status, 403);
   const ownerTry = await callMeAs('acc_owner', { action: 'getLiveWatchToken', key: keyA });
   assert.equal(ownerTry.status, 403);
+});
+
+test('Both Live endpoints sign with the registered relay credential across config changes', async (t) => {
+  const { store, callBot, callMeAs } = await setupEnv(t);
+  const admin = 'test-administrator-bridge';
+  const original = process.env.ADMIN_API_SECRET;
+  t.after(() => {
+    if (original === undefined) delete process.env.ADMIN_API_SECRET;
+    else process.env.ADMIN_API_SECRET = original;
+  });
+  process.env.ADMIN_API_SECRET = admin;
+  const key = 'RL-TEST-BOTH-ROLES';
+  const relay = { action: 'updateLiveRelay', relayUrl: 'wss://relay.example.test', liveRelaySigner: 'bot' };
+  const watch = { action: 'getLiveWatchToken', key, signer: 'bot' };
+  await store.setJson(`keys/${key}`, {
+    key, status: 'active', ownerAccountId: 'acc_buyer', ownerDiscordId: BUYER_ID,
+  });
+  await attachKeyToUser(store, { accountId: 'acc_buyer', discordId: BUYER_ID, key });
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+
+  function checkToken(token, role, secret) {
+    const [version, body, sig] = token.split('.');
+    assert.equal(version, 'v1');
+    assert.equal(sig, crypto.createHmac('sha256', secret).update(`v1.${body}`).digest('hex'));
+    const payload = JSON.parse(Buffer.from(body, 'base64url'));
+    assert.equal(payload.role, role);
+    assert.equal(payload.room, roomIdForKey(key));
+    assert.equal(payload.signer, undefined);
+  }
+
+  checkToken(signLiveToken({ key, role: 'device' }).token, 'device', BOT_SECRET);
+  for (const [signer, credential] of [['admin', admin], ['bot', BOT_SECRET]]) {
+    const registration = await callBot(relay, credential);
+    assert.equal(registration.status, 200);
+    assert.equal(registration.data.liveRelaySigner, undefined);
+    assert.equal((await callBot(relay, 'wrong')).status, 401);
+    assert.equal((await callBot({ ...relay, relayUrl: 'invalid' })).status, 400);
+    await callBot({ action: 'updateDiscordInvite', inviteUrl: 'https://discord.gg/testroom' });
+    const globalConfig = await getGlobalConfig(store);
+    assert.equal(globalConfig.liveRelaySigner, signer);
+    assert.equal(publicConfig(globalConfig).liveRelaySigner, undefined);
+    const stored = JSON.stringify(await store.getJson('meta/global_config'));
+    assert.ok(!stored.includes(BOT_SECRET) && !stored.includes(admin));
+
+    const timestamp = Date.now();
+    const nonce = crypto.randomUUID();
+    const signature = crypto.sign('SHA256', Buffer.from(`${key}|${nonce}|${timestamp}|device-test||`), privateKey);
+    const result = await verifyLicenseActivation({
+      store, globalConfig,
+      body: {
+        key, timestamp, nonce,
+        fingerprint: {
+          hardwareHash: 'device-test',
+          keystorePubKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
+          signature: signature.toString('base64'),
+        },
+      },
+    });
+    assert.equal(result.statusCode, 200);
+    checkToken(result.payload.liveDeviceToken, 'device', credential);
+    const viewer = await callMeAs('acc_buyer', watch);
+    assert.equal(viewer.status, 200);
+    checkToken(viewer.data.token, 'viewer', credential);
+    if (signer === 'admin') {
+      delete process.env.ADMIN_API_SECRET;
+      assert.equal((await callMeAs('acc_buyer', watch)).status, 503);
+      process.env.ADMIN_API_SECRET = admin;
+    }
+  }
 });

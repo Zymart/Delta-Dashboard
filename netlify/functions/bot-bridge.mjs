@@ -22,6 +22,7 @@ import {
   saveProducts,
 } from './lib/store.mjs';
 import { applyKeyTimeChange, sanitizeKeyForClient } from './lib/license-core.mjs';
+import { getLiveRelaySecret } from './lib/live-token.mjs';
 import { fetchGithubRelease, liveRelease, releaseForPush } from './lib/releases.mjs';
 import { json } from './lib/http.mjs';
 import {
@@ -38,16 +39,15 @@ export const RELEASE_NOTES_CHANNEL_ID = '1585655471732293733';
 const RELIFE_APP_DOWNLOAD_URL =
   'https://www.mediafire.com/file/mi1s04hzsaouv3t/DeltaCloner.apk/file';
 
-function verifyBotSecret(req) {
+function verifiedBridgeSigner(req) {
   const header = (req.headers.get('x-bot-secret') || req.headers.get('x-admin-secret') || '').trim();
-  if (!header) return false;
-  const candidates = [
-    (process.env.BOT_BRIDGE_SECRET || '').trim(),
-    (process.env.ADMIN_API_SECRET || '').trim(),
-  ].filter(Boolean);
-  if (candidates.length === 0) return false;
+  if (!header) return null;
   const incomingHash = sha256Hex(header);
-  return candidates.some((secret) => safeEqualHex(sha256Hex(secret), incomingHash));
+  for (const signer of ['bot', 'admin']) {
+    const secret = getLiveRelaySecret(signer);
+    if (secret && safeEqualHex(sha256Hex(secret), incomingHash)) return signer;
+  }
+  return null;
 }
 
 function cleanDiscordId(raw) {
@@ -90,7 +90,8 @@ export async function handleBotBridge(req, store) {
   if (req.method !== 'POST') {
     return json({ ok: false, error: 'METHOD_NOT_ALLOWED' }, 405);
   }
-  if (!verifyBotSecret(req)) {
+  const signer = verifiedBridgeSigner(req);
+  if (!signer) {
     return json({ ok: false, error: 'UNAUTHORIZED', message: 'Invalid bot bridge secret.' }, 401);
   }
 
@@ -109,10 +110,11 @@ export async function handleBotBridge(req, store) {
       return json({ ok: false, error: 'INVALID_RELAY_URL', message: 'Provide a valid wss:// or https:// relay URL.' }, 400);
     }
     const wssUrl = rawUrl.replace(/^https:\/\//i, 'wss://');
-    const cfg = await getGlobalConfig(store);
-    cfg.liveRelayUrl = wssUrl;
-    cfg.liveRelayUpdatedAt = nowIso;
-    await saveGlobalConfig(store, cfg);
+    await saveGlobalConfig(store, {
+      liveRelayUrl: wssUrl,
+      liveRelayUpdatedAt: nowIso,
+      liveRelaySigner: signer,
+    });
     return json({ ok: true, liveRelayUrl: wssUrl, updatedAt: nowIso });
   }
 
@@ -123,11 +125,12 @@ export async function handleBotBridge(req, store) {
     }
     const serverName = String(body.serverName || 'ReLife Discord Server').trim().slice(0, 80);
     const cfg = await getGlobalConfig(store);
-    cfg.discordInviteUrl = rawUrl;
-    cfg.discordServerName = serverName;
-    cfg.discordInviteUpdatedAt = nowIso;
-    if (!cfg.supportDiscordUrl) cfg.supportDiscordUrl = rawUrl;
-    await saveGlobalConfig(store, cfg);
+    await saveGlobalConfig(store, {
+      discordInviteUrl: rawUrl,
+      discordServerName: serverName,
+      discordInviteUpdatedAt: nowIso,
+      supportDiscordUrl: cfg.supportDiscordUrl || rawUrl,
+    });
     return json({ ok: true, discordInviteUrl: rawUrl, discordServerName: serverName, updatedAt: nowIso });
   }
 

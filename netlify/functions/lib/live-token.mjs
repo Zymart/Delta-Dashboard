@@ -1,8 +1,15 @@
 import crypto from 'node:crypto';
 import { sha256Hex } from './crypto.mjs';
 
-export function getLiveRelaySecret() {
-  return (process.env.BOT_BRIDGE_SECRET || process.env.ADMIN_API_SECRET || '').trim();
+export function getLiveRelaySecret(signer) {
+  const bot = (process.env.BOT_BRIDGE_SECRET || '').trim();
+  const admin = (process.env.ADMIN_API_SECRET || '').trim();
+  // Existing registrations predate signer selection. New registrations must
+  // use the same credential that the running relay proved it has.
+  if (!signer) return bot || admin;
+  if (signer === 'bot') return bot;
+  if (signer === 'admin') return admin;
+  return '';
 }
 
 export function roomIdForKey(licenseKey) {
@@ -14,8 +21,8 @@ export function roomIdForKey(licenseKey) {
  * by the Bot-Hosting.net live relay (zero Vercel callbacks during live streaming).
  * Strictly scoped to a single dedicated key room (`room = sha256(licenseKey)`).
  */
-export function signLiveToken({ role, key, hwidHash = '', accountId = '', label = '', ttlSec = 900 }) {
-  const secret = getLiveRelaySecret();
+export function signLiveToken({ role, key, signer, hwidHash = '', accountId = '', label = '', ttlSec = 900 }) {
+  const secret = getLiveRelaySecret(signer);
   const cleanKey = String(key || '').trim().toUpperCase();
   if (!secret || !cleanKey || !['device', 'viewer'].includes(role)) return null;
 
