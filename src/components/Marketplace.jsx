@@ -134,7 +134,7 @@ function StoreForm({ store, save, cancel }) {
 }
 
 async function prepare(file) {
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type))
+  if (file.type && !['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(file.type))
     throw Error('Choose a JPG, PNG or WebP file.');
   for (const width of [1440, 1080, 800]) {
     const result = await compressImageFile(file, {
@@ -146,6 +146,38 @@ async function prepare(file) {
     if (result.length <= 900000) return result;
   }
   throw Error('Choose a smaller image.');
+}
+
+async function prepareQr(file) {
+  if (file.type && !['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(file.type))
+    throw Error('Choose a JPG, PNG or WebP file.');
+  for (const width of [760, 600, 480]) {
+    const result = await compressImageFile(file, {
+      maxWidth: width,
+      maxHeight: width,
+      quality: 0.86,
+      forceJpeg: true,
+      backgroundColor: '#FFFFFF',
+    });
+    if (result.length <= 500000) return result;
+  }
+  throw Error('Choose a smaller QR image.');
+}
+
+function makeMethodUid() {
+  return typeof crypto !== 'undefined' && crypto.randomUUID
+    ? crypto.randomUUID()
+    : 'pm_' + Math.random().toString(36).slice(2) + '_' + Date.now();
+}
+
+function normalizePaymentMethod(method = {}) {
+  return {
+    _uid: method._uid || makeMethodUid(),
+    label: typeof method.label === 'string' ? method.label : '',
+    mode: method.mode === 'qr' || method.mode === 'details' || method.mode === 'both' ? method.mode : 'both',
+    details: typeof method.details === 'string' ? method.details : '',
+    qrImage: typeof method.qrImage === 'string' ? method.qrImage : '',
+  };
 }
 
 const CO_SELLER_PERM_OPTIONS = [
@@ -357,11 +389,14 @@ function TandemManager({ store, save, close }) {
   );
 }
 
-function PaymentMethods({ methods, onChange }) {
+function PaymentMethods({ methods, onChange, onBusyChange }) {
   const addInput = useRef(null);
   const previousCount = useRef(methods.length);
-  const [qrBusy, setQrBusy] = useState(-1);
+  const [busyUids, setBusyUids] = useState(() => new Set());
   const [qrError, setQrError] = useState('');
+  useEffect(() => {
+    onBusyChange?.(busyUids.size > 0);
+  }, [busyUids, onBusyChange]);
   useEffect(() => {
     if (methods.length > previousCount.current) {
       addInput.current?.focus();
@@ -369,22 +404,39 @@ function PaymentMethods({ methods, onChange }) {
     }
     previousCount.current = methods.length;
   }, [methods.length]);
-  const update = (index, patch) =>
-    onChange(methods.map((method, i) => (index === i ? { ...method, ...patch } : method)));
 
-  async function pickQr(index, event) {
+  // Always use functional state updates keyed by unique _uid so async QR uploads
+  // or adding/removing a method can NEVER overwrite or erase another method's QR.
+  const updateByUid = (uid, patch) =>
+    onChange((prev) => prev.map((method) => (method._uid === uid ? { ...method, ...patch } : method)));
+
+  const addMethod = () =>
+    onChange((prev) => (prev.length < 8 ? [...prev, normalizePaymentMethod()] : prev));
+
+  const removeByUid = (uid) =>
+    onChange((prev) => (prev.length > 1 ? prev.filter((method) => method._uid !== uid) : prev));
+
+  async function pickQr(uid, event) {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
     setQrError('');
-    setQrBusy(index);
+    setBusyUids((prev) => {
+      const next = new Set(prev);
+      next.add(uid);
+      return next;
+    });
     try {
-      const dataUrl = await prepare(file);
-      update(index, { qrImage: dataUrl });
+      const dataUrl = await prepareQr(file);
+      updateByUid(uid, { qrImage: dataUrl });
     } catch (err) {
       setQrError(err.message);
     } finally {
-      setQrBusy(-1);
+      setBusyUids((prev) => {
+        const next = new Set(prev);
+        next.delete(uid);
+        return next;
+      });
     }
   }
 
@@ -396,7 +448,7 @@ function PaymentMethods({ methods, onChange }) {
           <button
             type="button"
             className="link min-h-9"
-            onClick={() => onChange([...methods, { label: '', mode: 'both', details: '', qrImage: '' }])}
+            onClick={addMethod}
           >
             <Plus size={16} /> Add method
           </button>
@@ -406,7 +458,7 @@ function PaymentMethods({ methods, onChange }) {
         Only method names are public. QR codes and transfer details appear only in the private deal chat.
       </p>
       <datalist id="payment-options">
-        {['GCash', 'Maya', 'PayPal', 'Bank transfer'].map((label) => (
+        {['GCash', 'Maya', 'MariBank', 'PayPal', 'Bank transfer'].map((label) => (
           <option key={label} value={label} />
         ))}
       </datalist>
@@ -416,9 +468,12 @@ function PaymentMethods({ methods, onChange }) {
         </p>
       )}
       {methods.map((method, index) => {
-        const mode = method.mode || (method.qrImage ? 'both' : 'both');
+        const uid = method._uid;
+        const mode = method.mode || 'both';
+        const isQrBusy = busyUids.has(uid);
+        const inputId = 'market-qr-upload-' + uid;
         return (
-          <div key={index} className="market-method mt-3 space-y-2.5 rounded-xl border border-white/10 bg-black/15 p-3">
+          <div key={uid} className="market-method mt-3 space-y-2.5 rounded-xl border border-white/10 bg-black/15 p-3">
             <div className="flex items-start gap-2">
               <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[1.4fr_1fr] sm:gap-3">
                 <label>
@@ -427,12 +482,12 @@ function PaymentMethods({ methods, onChange }) {
                     ref={index === methods.length - 1 ? addInput : null}
                     className="field"
                     list="payment-options"
-                    placeholder="e.g. GCash"
+                    placeholder="e.g. GCash, MariBank"
                     autoComplete="off"
                     maxLength={60}
                     required
                     value={method.label}
-                    onChange={(e) => update(index, { label: e.target.value })}
+                    onChange={(e) => updateByUid(uid, { label: e.target.value })}
                   />
                 </label>
                 <label>
@@ -440,7 +495,7 @@ function PaymentMethods({ methods, onChange }) {
                   <select
                     className="field"
                     value={mode}
-                    onChange={(e) => update(index, { mode: e.target.value })}
+                    onChange={(e) => updateByUid(uid, { mode: e.target.value })}
                   >
                     <option value="both">QR + details</option>
                     <option value="qr">QR only</option>
@@ -453,7 +508,7 @@ function PaymentMethods({ methods, onChange }) {
                   type="button"
                   aria-label={'Remove payment method ' + (index + 1)}
                   className="icon-btn mt-7"
-                  onClick={() => onChange(methods.filter((_, i) => i !== index))}
+                  onClick={() => removeByUid(uid)}
                 >
                   <X size={17} />
                 </button>
@@ -469,33 +524,41 @@ function PaymentMethods({ methods, onChange }) {
                   placeholder="Account number, name, or instructions"
                   maxLength={500}
                   value={method.details || ''}
-                  onChange={(e) => update(index, { details: e.target.value })}
+                  onChange={(e) => updateByUid(uid, { details: e.target.value })}
                 />
               </label>
             )}
             {mode !== 'details' && (
               <div className="space-y-2">
-                <label className="flex min-h-16 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-white/20 bg-black/20 p-2.5 text-xs hover:border-white/40">
+                <label
+                  htmlFor={inputId}
+                  className="flex min-h-16 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-white/20 bg-black/20 p-2.5 text-xs hover:border-white/40"
+                >
                   <input
+                    id={inputId}
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
                     className="sr-only"
-                    disabled={qrBusy === index}
-                    onChange={(e) => pickQr(index, e)}
+                    disabled={isQrBusy}
+                    onChange={(e) => pickQr(uid, e)}
                   />
                   {method.qrImage && (
-                    <img src={method.qrImage} alt="QR preview" className="max-h-32 rounded-lg bg-white p-1.5" />
+                    <img
+                      src={method.qrImage}
+                      alt={(method.label || 'Method ' + (index + 1)) + ' QR preview'}
+                      className="max-h-32 rounded-lg bg-white p-1.5"
+                    />
                   )}
                   <span className="inline-flex items-center gap-1.5">
                     <Upload size={14} />
-                    {qrBusy === index ? 'Processing QR…' : method.qrImage ? 'Replace QR code' : 'Upload QR code'}
+                    {isQrBusy ? 'Processing QR…' : method.qrImage ? 'Replace QR code' : 'Upload QR code'}
                   </span>
                 </label>
                 {method.qrImage && (
                   <button
                     type="button"
                     className="link text-xs text-rose-300"
-                    onClick={() => update(index, { qrImage: '' })}
+                    onClick={() => updateByUid(uid, { qrImage: '' })}
                   >
                     Remove QR image
                   </button>
@@ -607,11 +670,12 @@ function PostForm({ post, storeId, canDelete = true, save, cancel }) {
   const [images, setImages] = useState(post?.images || []);
   const [price, setPrice] = useState(post?.price ?? '');
   const [options, setOptions] = useState(post?.options?.length ? post.options : []);
-  const [methods, setMethods] = useState(
+  const [methods, setMethods] = useState(() =>
     post?.paymentMethods?.length
-      ? post.paymentMethods
-      : [{ label: '', mode: 'both', details: '', qrImage: '' }],
+      ? post.paymentMethods.map((m) => normalizePaymentMethod(m))
+      : [normalizePaymentMethod()],
   );
+  const [qrBusy, setQrBusy] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [deleting, confirmDelete] = useState(false);
@@ -651,7 +715,7 @@ function PostForm({ post, storeId, canDelete = true, save, cancel }) {
   }
   async function submit(e) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || qrBusy) return;
     if (!banner) {
       setError('Add a product banner.');
       return;
@@ -814,7 +878,7 @@ function PostForm({ post, storeId, canDelete = true, save, cancel }) {
           </div>
         </div>
         <PostChoices options={options} onChange={setOptions} />
-        <PaymentMethods methods={methods} onChange={setMethods} />
+        <PaymentMethods methods={methods} onChange={setMethods} onBusyChange={setQrBusy} />
         {error && (
           <p role="alert" ref={warning} className="error">
             {error}
@@ -847,8 +911,8 @@ function PostForm({ post, storeId, canDelete = true, save, cancel }) {
             <button type="button" className="btn" onClick={cancel} disabled={!!busy}>
               Cancel
             </button>
-            <button type="submit" className="btn primary" disabled={!!busy}>
-              {busy || (post ? 'Save changes' : 'Publish post')}
+            <button type="submit" className="btn primary" disabled={!!busy || qrBusy}>
+              {busy || (qrBusy ? 'Processing QR…' : post ? 'Save changes' : 'Publish post')}
             </button>
           </div>
         )}

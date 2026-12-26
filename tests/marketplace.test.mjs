@@ -124,6 +124,69 @@ test('only the publishing seller can change the shop, posts, or image references
   assert.deepEqual(await store.listJson('marketplace/media/'), []);
 });
 
+test('adding or removing another payment method preserves existing QR codes on other methods', async () => {
+  const store = createMemoryStore();
+  const seller = await member(store, 'MariSeller');
+  await success(store, seller, shop);
+  const { post: first } = await success(
+    store,
+    seller,
+    {
+      ...item,
+      paymentMethods: [{ label: 'MariBank', mode: 'both', details: '1234-5678', qrImage: png }],
+    },
+    mine,
+  );
+  const mariQr = first.paymentMethods[0].qrImage;
+  assert.ok(mariQr.startsWith('/api/marketplace?image='));
+  assert.equal((await request(store, '', null, mariQr)).status, 200);
+
+  // Edit post to add GCash (with its own QR) and Maya (details only) while keeping MariBank
+  const { post: second } = await success(
+    store,
+    seller,
+    {
+      ...item,
+      id: first.id,
+      updatedAt: first.updatedAt,
+      banner: first.banner,
+      images: first.images,
+      paymentMethods: [
+        first.paymentMethods[0],
+        { label: 'GCash', mode: 'qr', details: '', qrImage: png },
+        { label: 'Maya', mode: 'details', details: '09171234567' },
+      ],
+    },
+    mine,
+  );
+  assert.equal(second.paymentMethods.length, 3);
+  assert.equal(second.paymentMethods[0].qrImage, mariQr);
+  const gcashQr = second.paymentMethods[1].qrImage;
+  assert.ok(gcashQr.startsWith('/api/marketplace?image='));
+  assert.notEqual(gcashQr, mariQr);
+  assert.equal((await request(store, '', null, mariQr)).status, 200);
+  assert.equal((await request(store, '', null, gcashQr)).status, 200);
+
+  // Removing GCash removes only GCash QR and keeps MariBank QR intact
+  const { post: third } = await success(
+    store,
+    seller,
+    {
+      ...item,
+      id: second.id,
+      updatedAt: second.updatedAt,
+      banner: second.banner,
+      images: second.images,
+      paymentMethods: [second.paymentMethods[0], second.paymentMethods[2]],
+    },
+    mine,
+  );
+  assert.equal(third.paymentMethods.length, 2);
+  assert.equal(third.paymentMethods[0].qrImage, mariQr);
+  assert.equal((await request(store, '', null, mariQr)).status, 200);
+  assert.equal((await request(store, '', null, gcashQr)).status, 404);
+});
+
 test('only the seller editor gets transfer instructions and no response contains sale IDs', async () => {
   const store = createMemoryStore();
   const a = await member(store, 'Dan');

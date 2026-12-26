@@ -2,9 +2,12 @@
  * Compresses a local image file client-side (JPEG/WebP) so banners, QR codes,
  * and payment receipts upload quickly and stay well within API size limits.
  */
-export function compressImageFile(file, { maxWidth = 960, maxHeight = 960, quality = 0.82, forceJpeg = false } = {}) {
+export function compressImageFile(
+  file,
+  { maxWidth = 960, maxHeight = 960, quality = 0.82, forceJpeg = false, backgroundColor = '#070C14' } = {},
+) {
   return new Promise((resolve, reject) => {
-    if (!file || !file.type?.startsWith('image/')) {
+    if (!file || (file.type && !file.type.startsWith('image/'))) {
       reject(new Error('Please select a valid image file (PNG, JPG, or WebP).'));
       return;
     }
@@ -24,7 +27,7 @@ export function compressImageFile(file, { maxWidth = 960, maxHeight = 960, quali
         canvas.width = w;
         canvas.height = h;
         const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#070C14';
+        ctx.fillStyle = backgroundColor;
         ctx.fillRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
 

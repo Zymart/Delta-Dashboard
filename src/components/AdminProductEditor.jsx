@@ -24,6 +24,19 @@ function newOption() {
   return { id: 'opt_' + crypto.randomUUID(), label: '', price: '', relifeDays: '' };
 }
 
+function ensureUniqueIds(list, prefix, fallback) {
+  const seen = new Set();
+  const base = Array.isArray(list) && list.length ? list : fallback;
+  return base.map((item) => {
+    let id = typeof item?.id === 'string' && item.id.trim() ? item.id.trim() : '';
+    if (!id || seen.has(id)) {
+      id = prefix + crypto.randomUUID();
+    }
+    seen.add(id);
+    return { ...item, id };
+  });
+}
+
 export default function AdminProductEditor({ product, save, cancel, currencies, rates, busy, error }) {
   const [form, setForm] = useState(() => ({
     id: product.id || '',
@@ -33,13 +46,19 @@ export default function AdminProductEditor({ product, save, cancel, currencies, 
     stock: product.stock ?? 10,
     currency: product.currency || 'PHP',
     bannerImage: product.bannerImage || '',
-    options: Array.isArray(product.options) ? product.options : [],
+    options: ensureUniqueIds(product.options, 'opt_', []),
     createChatOnOrder: !!product.createChatOnOrder,
     includeRelifeSub: !!product.includeRelifeSub,
     relifeDays: product.relifeDays ?? 30,
-    paymentOptions: product.paymentOptions?.length ? product.paymentOptions : [newMethod('GCash')],
+    paymentOptions: ensureUniqueIds(product.paymentOptions, 'pm_', [newMethod('GCash')]).map((m) => ({
+      ...m,
+      mode: m.mode === 'qr' || m.mode === 'details' || m.mode === 'both' ? m.mode : 'both',
+      accountDetails: m.accountDetails || '',
+      qrImage: m.qrImage || '',
+    })),
   }));
-  const [reading, setReading] = useState(false);
+  const [readingCount, setReadingCount] = useState(0);
+  const reading = readingCount > 0;
   const [imageError, setImageError] = useState('');
   const update = (patch) => setForm((prev) => ({ ...prev, ...patch }));
   const methods = form.paymentOptions;
@@ -50,51 +69,93 @@ export default function AdminProductEditor({ product, save, cancel, currencies, 
     .filter((n) => Number.isFinite(n) && n > 0)
     .reduce((min, n) => (min == null || n < min ? n : min), null);
   const effectivePrice = hasChoices && minChoicePrice != null ? minChoicePrice : form.price;
+  // Functional state updaters ensure adding/editing/uploading one payment method can never affect another.
   const updateMethod = (id, patch) =>
-    update({
-      paymentOptions: methods.map((m) => (m.id === id ? { ...m, ...patch } : m)),
-    });
+    setForm((prev) => ({
+      ...prev,
+      paymentOptions: prev.paymentOptions.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+    }));
+  const addMethod = () =>
+    setForm((prev) => ({
+      ...prev,
+      paymentOptions: prev.paymentOptions.length < 8 ? [...prev.paymentOptions, newMethod()] : prev.paymentOptions,
+    }));
+  const removeMethod = (id) =>
+    setForm((prev) => ({
+      ...prev,
+      paymentOptions:
+        prev.paymentOptions.length > 1 ? prev.paymentOptions.filter((item) => item.id !== id) : prev.paymentOptions,
+    }));
   const updateOption = (id, patch) =>
-    update({
-      options: choices.map((o) => (o.id === id ? { ...o, ...patch } : o)),
-    });
+    setForm((prev) => ({
+      ...prev,
+      options: prev.options.map((o) => (o.id === id ? { ...o, ...patch } : o)),
+    }));
+  const addOption = () =>
+    setForm((prev) => ({
+      ...prev,
+      options: prev.options.length < 20 ? [...prev.options, newOption()] : prev.options,
+    }));
+  const removeOption = (id) =>
+    setForm((prev) => ({
+      ...prev,
+      options: prev.options.filter((item) => item.id !== id),
+    }));
 
   async function pick(event, methodId) {
-    const file = event.target.files[0];
+    const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
     setImageError('');
-    setReading(true);
+    setReadingCount((c) => c + 1);
     try {
       const data = await compressImageFile(
         file,
-        methodId ? { maxWidth: 720, maxHeight: 720, quality: 0.85 } : { maxWidth: 960, maxHeight: 560 },
+        methodId
+          ? { maxWidth: 720, maxHeight: 720, quality: 0.85, forceJpeg: true, backgroundColor: '#FFFFFF' }
+          : { maxWidth: 960, maxHeight: 560 },
       );
       if (methodId) updateMethod(methodId, { qrImage: data });
       else update({ bannerImage: data });
     } catch (err) {
       setImageError(err.message);
     } finally {
-      setReading(false);
+      setReadingCount((c) => Math.max(0, c - 1));
     }
   }
 
   function upload(label, image, id) {
+    const inputId = id ? 'admin-qr-upload-' + id : 'admin-banner-upload';
     return (
-      <label className="flex min-h-20 cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-white/20 bg-black/15 p-3 hover:border-white/40 focus-within:border-[#ff646a]">
-        <input
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          className="sr-only"
-          onChange={(e) => pick(e, id)}
-        />
-        {image && <img alt="" src={image} className="max-h-36 max-w-full rounded-lg object-contain" />}
-        <span className={row + ' text-[13px]'}>
-          <Upload size={15} />
-          {image ? 'Replace ' : 'Upload '}
-          {label}
-        </span>
-      </label>
+      <div className="space-y-2">
+        <label
+          htmlFor={inputId}
+          className="flex min-h-20 cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-white/20 bg-black/15 p-3 hover:border-white/40 focus-within:border-[#ff646a]"
+        >
+          <input
+            id={inputId}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="sr-only"
+            onChange={(e) => pick(e, id)}
+          />
+          {image && <img alt="" src={image} className="max-h-36 max-w-full rounded-lg bg-white p-1 object-contain" />}
+          <span className={row + ' text-[13px]'}>
+            <Upload size={15} />
+            {image ? 'Replace ' : 'Upload '}
+            {label}
+          </span>
+        </label>
+        {id && image && (
+          <button
+            type="button"
+            className="text-xs text-rose-300 hover:underline"
+            onClick={() => updateMethod(id, { qrImage: '' })}
+          >
+            Remove QR image
+          </button>
+        )}
+      </div>
     );
   }
 
@@ -166,7 +227,7 @@ export default function AdminProductEditor({ product, save, cancel, currencies, 
                 <button
                   type="button"
                   className={secondary}
-                  onClick={() => update({ options: [...choices, newOption()] })}
+                  onClick={addOption}
                 >
                   <Plus size={15} />
                   Add choice
@@ -214,7 +275,7 @@ export default function AdminProductEditor({ product, save, cancel, currencies, 
                   type="button"
                   className={danger}
                   aria-label={'Remove choice ' + (index + 1)}
-                  onClick={() => update({ options: choices.filter((item) => item.id !== opt.id) })}
+                  onClick={() => removeOption(opt.id)}
                 >
                   <Trash2 size={16} />
                 </button>
@@ -274,7 +335,7 @@ export default function AdminProductEditor({ product, save, cancel, currencies, 
               <button
                 type="button"
                 className={secondary}
-                onClick={() => update({ paymentOptions: [...methods, newMethod()] })}
+                onClick={addMethod}
               >
                 <Plus size={15} />
                 Add method
@@ -310,7 +371,7 @@ export default function AdminProductEditor({ product, save, cancel, currencies, 
                     type="button"
                     className={danger}
                     aria-label={'Remove method ' + (index + 1)}
-                    onClick={() => update({ paymentOptions: methods.filter((item) => item.id !== m.id) })}
+                    onClick={() => removeMethod(m.id)}
                   >
                     <Trash2 size={16} />
                   </button>
