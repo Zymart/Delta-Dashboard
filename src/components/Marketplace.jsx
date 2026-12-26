@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Hash,
   ImagePlus,
   LayoutGrid,
   Link2,
@@ -665,11 +666,151 @@ function PostChoices({ options, onChange }) {
   );
 }
 
+const SUGGESTED_TAGS = ['RobloxSell', 'AnimeAdventure', 'PilotService', 'BloxFruits', 'PetSim'];
+
+function cleanTagValue(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/^#+/, '')
+    .replace(/[^A-Za-z0-9_-]+/g, '')
+    .slice(0, 30);
+}
+
+function tagMatchScore(post, rawQuery) {
+  const needle = cleanTagValue(rawQuery).toLowerCase();
+  if (!needle || !Array.isArray(post.tags) || !post.tags.length) return 0;
+  let best = 0;
+  for (const tag of post.tags) {
+    const t = String(tag || '').toLowerCase();
+    if (!t) continue;
+    if (t === needle) return 3;
+    if (t.startsWith(needle)) best = Math.max(best, 2);
+    else if (t.includes(needle)) best = Math.max(best, 1);
+  }
+  return best;
+}
+
+function PostTags({ tags, draft, onDraftChange, onChange }) {
+  function addFromText(raw) {
+    const parts = String(raw || '')
+      .split(/[\s,]+/)
+      .map(cleanTagValue)
+      .filter(Boolean);
+    if (!parts.length) return;
+    onChange((prev) => {
+      const seen = new Set(prev.map((t) => t.toLowerCase()));
+      const next = [...prev];
+      for (const p of parts) {
+        if (next.length >= 5) break;
+        const key = p.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          next.push(p);
+        }
+      }
+      return next;
+    });
+    onDraftChange('');
+  }
+
+  function removeTag(tag) {
+    onChange((prev) => prev.filter((t) => t.toLowerCase() !== tag.toLowerCase()));
+  }
+
+  const lowerSet = new Set(tags.map((t) => t.toLowerCase()));
+
+  return (
+    <fieldset className="min-w-0 border-t border-white/10 pt-4">
+      <div className="bar">
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+          <Hash size={15} className="text-cyan-300" />
+          Tags (optional)
+        </h3>
+        <span className="muted text-xs font-medium">{tags.length} / 5</span>
+      </div>
+      <p className="muted mt-1 text-xs leading-5">
+        Add up to 5 hashtags (e.g. <code>#RobloxSell</code>, <code>#AnimeAdventure</code>). Posts with matching tags
+        appear first when buyers search!
+      </p>
+      {tags.length > 0 && (
+        <div className="mt-2.5 flex flex-wrap gap-1.5">
+          {tags.map((tag) => (
+            <span
+              key={tag}
+              className="inline-flex items-center gap-1 rounded-full border border-cyan-400/35 bg-cyan-400/15 px-2.5 py-1 text-xs font-semibold text-cyan-100"
+            >
+              #{tag}
+              <button
+                type="button"
+                aria-label={'Remove tag ' + tag}
+                className="ml-0.5 rounded-full p-0.5 text-cyan-200/80 hover:bg-white/10 hover:text-white"
+                onClick={() => removeTag(tag)}
+              >
+                <X size={12} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      {tags.length < 5 && (
+        <div className="mt-2.5 flex gap-2">
+          <input
+            type="text"
+            className="field min-w-0 flex-1"
+            placeholder="#RobloxSell or #AnimeAdventure (press Enter)"
+            maxLength={35}
+            value={draft}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (/[,\s]$/.test(val) && cleanTagValue(val)) {
+                addFromText(val);
+              } else {
+                onDraftChange(val);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ',') {
+                e.preventDefault();
+                addFromText(draft);
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="btn shrink-0"
+            disabled={!cleanTagValue(draft)}
+            onClick={() => addFromText(draft)}
+          >
+            <Plus size={15} /> Add
+          </button>
+        </div>
+      )}
+      {tags.length < 5 && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <span className="muted text-[11px]">Quick add:</span>
+          {SUGGESTED_TAGS.filter((t) => !lowerSet.has(t.toLowerCase())).map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              className="cursor-pointer rounded-full border border-white/12 bg-white/[0.04] px-2 py-0.5 text-[11px] text-zinc-300 transition hover:border-cyan-400/40 hover:bg-cyan-400/10 hover:text-cyan-100"
+              onClick={() => addFromText(tag)}
+            >
+              +#{tag}
+            </button>
+          ))}
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
 function PostForm({ post, storeId, canDelete = true, save, cancel }) {
   const [banner, setBanner] = useState(post?.banner || '');
   const [images, setImages] = useState(post?.images || []);
   const [price, setPrice] = useState(post?.price ?? '');
   const [options, setOptions] = useState(post?.options?.length ? post.options : []);
+  const [tags, setTags] = useState(() => (Array.isArray(post?.tags) ? post.tags : []));
+  const [tagDraft, setTagDraft] = useState('');
   const [methods, setMethods] = useState(() =>
     post?.paymentMethods?.length
       ? post.paymentMethods.map((m) => normalizePaymentMethod(m))
@@ -721,6 +862,16 @@ function PostForm({ post, storeId, canDelete = true, save, cancel }) {
       return;
     }
     const fields = Object.fromEntries(new FormData(e.currentTarget));
+    const finalTags = [...tags];
+    for (const part of String(tagDraft || '')
+      .split(/[\s,]+/)
+      .map(cleanTagValue)
+      .filter(Boolean)) {
+      if (finalTags.length >= 5) break;
+      if (!finalTags.some((t) => t.toLowerCase() === part.toLowerCase())) {
+        finalTags.push(part);
+      }
+    }
     setError('');
     setBusy('Saving…');
     try {
@@ -737,6 +888,7 @@ function PostForm({ post, storeId, canDelete = true, save, cancel }) {
               stock: Number(fields.stock),
               banner,
               images,
+              tags: finalTags,
               options: options.map((o) => ({ label: o.label, price: Number(o.price) })),
               paymentMethods: methods.map((m) => ({
                 label: m.label,
@@ -877,6 +1029,7 @@ function PostForm({ post, storeId, canDelete = true, save, cancel }) {
             </label>
           </div>
         </div>
+        <PostTags tags={tags} draft={tagDraft} onDraftChange={setTagDraft} onChange={setTags} />
         <PostChoices options={options} onChange={setOptions} />
         <PaymentMethods methods={methods} onChange={setMethods} onBusyChange={setQrBusy} />
         {error && (
@@ -1136,7 +1289,7 @@ async function copyShareLink(url) {
   }
 }
 
-function Details({ post, store, close, visit, edit, buy, authenticated, canPin, onTogglePin, pinning }) {
+function Details({ post, store, close, visit, edit, buy, authenticated, canPin, onTogglePin, pinning, onPickTag }) {
   const [current, select] = useState(0);
   const [pickedOption, setPickedOption] = useState(0);
   const [copied, setCopied] = useState(false);
@@ -1229,6 +1382,21 @@ function Details({ post, store, close, visit, edit, buy, authenticated, canPin, 
             </div>
           )}
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-300">{post.description}</p>
+          {Array.isArray(post.tags) && post.tags.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {post.tags.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => onPickTag?.(tag)}
+                  className="cursor-pointer rounded-full border border-cyan-400/30 bg-cyan-400/12 px-2.5 py-0.5 text-xs font-semibold text-cyan-200 transition hover:border-cyan-300/60 hover:bg-cyan-400/20"
+                  title={'Search #' + tag}
+                >
+                  #{tag}
+                </button>
+              ))}
+            </div>
+          )}
           {post.paymentMethods.length ? (
             <p className="text-sm">
               <span className="muted">Accepts </span>
@@ -1502,22 +1670,29 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
       </>
     );
   const term = query.toLowerCase().trim();
+  const tagNeedle = cleanTagValue(term).toLowerCase();
   const visible = posts.filter((p) => {
     const seller = byId.get(p.storeId);
-    return (
-      seller &&
-      (!store || p.storeId === store.id) &&
-      (!available || p.stock > 0) &&
-      [
-        p.name,
-        seller.name,
-        seller.owner,
-        seller.username,
-        ...(seller.coSellers || []).flatMap((c) => [c.name, c.username]),
-      ].some((v) => String(v || '').toLowerCase().includes(term))
-    );
+    if (!seller) return false;
+    if (store && p.storeId !== store.id) return false;
+    if (available && p.stock <= 0) return false;
+    if (!term) return true;
+    if (tagMatchScore(p, term) > 0) return true;
+    return [
+      p.name,
+      p.description,
+      seller.name,
+      seller.owner,
+      seller.username,
+      ...(seller.coSellers || []).flatMap((c) => [c.name, c.username]),
+    ].some((v) => String(v || '').toLowerCase().includes(term));
   });
   visible.sort((a, b) => {
+    // When searching, prioritize posts whose #tags match the search query first!
+    if (term) {
+      const scoreDiff = tagMatchScore(b, term) - tagMatchScore(a, term);
+      if (scoreDiff !== 0) return scoreDiff;
+    }
     if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
     if (a.pinned && b.pinned && sort === 'Newest') {
       const pinCmp = String(b.pinnedAt || '').localeCompare(String(a.pinnedAt || ''));
@@ -1666,8 +1841,8 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
               type="search"
               value={query}
               onChange={(e) => search(e.target.value)}
-              placeholder={store ? 'Search this store' : 'Search products or sellers'}
-              aria-label="Search products or sellers"
+              placeholder={store ? 'Search this store or #tags' : 'Search products, #tags, or sellers'}
+              aria-label="Search products, tags, or sellers"
             />
           </label>
           <button className="filter" onClick={() => filter(!available)} aria-pressed={available}>
@@ -1743,6 +1918,26 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
                   {p.options?.length > 0 && (
                     <span className="muted text-xs">
                       {p.options.length} {p.options.length === 1 ? 'choice' : 'choices'}
+                    </span>
+                  )}
+                  {Array.isArray(p.tags) && p.tags.length > 0 && (
+                    <span className="mt-1 flex flex-wrap gap-1">
+                      {p.tags.slice(0, 5).map((tag) => {
+                        const matched = Boolean(tagNeedle && tag.toLowerCase().includes(tagNeedle));
+                        return (
+                          <span
+                            key={tag}
+                            className={
+                              'rounded-full border px-1.5 py-0.5 text-[10px] font-semibold leading-tight ' +
+                              (matched
+                                ? 'border-cyan-300/60 bg-cyan-400/25 text-cyan-100'
+                                : 'border-white/12 bg-white/[0.05] text-zinc-300')
+                            }
+                          >
+                            #{tag}
+                          </span>
+                        );
+                      })}
                     </span>
                   )}
                 </span>
@@ -1855,6 +2050,11 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
           canPin={canPin}
           pinning={pinningId === selected.id}
           onTogglePin={() => togglePin(selected)}
+          onPickTag={(tag) => {
+            close();
+            search('#' + tag);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
         />
       )}
     </>

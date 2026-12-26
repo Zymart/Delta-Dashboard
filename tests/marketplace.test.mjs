@@ -187,6 +187,26 @@ test('adding or removing another payment method preserves existing QR codes on o
   assert.equal((await request(store, '', null, gcashQr)).status, 404);
 });
 
+test('posts support up to 5 normalized public hashtags and reject more than 5', async () => {
+  const store = createMemoryStore();
+  const seller = await member(store, 'TagSeller');
+  await success(store, seller, shop);
+  const { post } = await success(store, seller, {
+    ...item,
+    tags: ['#RobloxSell', 'Anime Adventure', '#robloxsell', 'Pilot_Service', 'BloxFruits', 'PetSim'],
+  });
+  assert.deepEqual(post.tags, ['RobloxSell', 'AnimeAdventure', 'Pilot_Service', 'BloxFruits', 'PetSim']);
+  const publicFeed = await success(store);
+  assert.deepEqual(publicFeed.posts[0].tags, ['RobloxSell', 'AnimeAdventure', 'Pilot_Service', 'BloxFruits', 'PetSim']);
+
+  // More than 5 unique tags must fail with 400
+  const tooMany = await request(store, seller, {
+    ...item,
+    tags: ['#One', '#Two', '#Three', '#Four', '#Five', '#Six'],
+  });
+  assert.equal(tooMany.status, 400);
+});
+
 test('only the seller editor gets transfer instructions and no response contains sale IDs', async () => {
   const store = createMemoryStore();
   const a = await member(store, 'Dan');

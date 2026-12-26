@@ -97,6 +97,31 @@ function postOptions(input) {
   return out;
 }
 
+function postTags(input) {
+  if (input == null) return [];
+  if (!Array.isArray(input)) {
+    throw new InputError('Invalid tags list.');
+  }
+  const seen = new Set();
+  const out = [];
+  for (const raw of input) {
+    if (typeof raw !== 'string') continue;
+    const cleaned = raw.trim().replace(/^#+/, '').replace(/[^A-Za-z0-9_-]+/g, '');
+    if (!cleaned) continue;
+    if (cleaned.length > 30) {
+      throw new InputError('Use up to 30 characters per tag.');
+    }
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (out.length >= 5) {
+      throw new InputError('Add up to 5 tags per post.');
+    }
+    out.push(cleaned);
+  }
+  return out;
+}
+
 // A catalog response never contains transaction IDs. Only the authenticated
 // seller's private editor receives transfer instructions & QR codes for that seller's posts.
 function clientPost(post, privateStoreIds) {
@@ -114,6 +139,7 @@ function clientPost(post, privateStoreIds) {
     createdAt,
     updatedAt,
     ...(post.pinned ? { pinned: true, pinnedAt: post.pinnedAt || updatedAt } : {}),
+    ...(Array.isArray(post.tags) && post.tags.length ? { tags: post.tags } : {}),
     ...(Array.isArray(post.options) && post.options.length ? { options: post.options } : {}),
     paymentMethods: (post.paymentMethods || []).map(({ label, details, mode, qrImage }) =>
       canSeePrivate
@@ -543,6 +569,7 @@ async function changePost(store, actorStoreId, body, mine) {
   if (!body.banner) throw new InputError('Choose a product banner.');
   const uploads = [];
   const options = postOptions(body.options);
+  const tags = postTags(body.tags);
   const basePrice = options.length
     ? Math.min(...options.map((o) => o.price))
     : amount(body.price, /^\d+(\.\d{1,2})?$/, 99999999.99, 'Enter a price from ₱0 to ₱99,999,999.99.');
@@ -554,6 +581,7 @@ async function changePost(store, actorStoreId, body, mine) {
     price: basePrice,
     stock: amount(body.stock, /^\d+$/, 999999, 'Enter a whole stock count from 0 to 999,999.'),
     description: text(body.description, 'Description', 3000),
+    ...(tags.length ? { tags } : {}),
     ...(options.length ? { options } : {}),
     paymentMethods: paymentMethods(body.paymentMethods, previous, uploads),
     sales: existing?.sales || [],
