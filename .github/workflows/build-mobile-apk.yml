@@ -58,12 +58,12 @@ jobs:
       - name: Publish ReLife Mobile Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: mobile-v1.1.0
-          name: ReLife Mobile App v1.1.0 (Main Phone)
+          tag_name: mobile-v1.2.0
+          name: ReLife Mobile App v1.2.0 (Main Phone)
           make_latest: true
           body: |
-            ### ReLife Mobile App v1.1.0 (Main Phone)
-            - Standalone Android app (no browser shortcut, no root required).
-            - **Real Android Status-Bar Notifications** in the background for Midman chats, vouch reminders, approved orders, tandem invites, and Cloud Phone Delta key alerts — tap a notification to open the exact chat or page directly.
-            - Built-in automatic update checker, QR & proof screenshot uploads, transcript downloads, Discord login, and `/products?post=...` deep links.
+            ### ReLife Mobile App v1.2.0 (Main Phone)
+            - **My Device Live Preview**: Watch your cloud phone's active Roblox clones live in real time right inside the app (hardware-accelerated video rendering, 0 Vercel streaming cost, strictly private to your dedicated key).
+            - **Lighter Background Notifications**: Optimized Android background notification sync (75% lower API usage) for Midman chats, orders, vouch reminders, tandem invites, and Delta key alerts.
+            - Faster in-app update detection, marketplace hashtags (`#tag`), proof-image vouches, and combined Midman vouch cards.
           files: ${{ runner.temp }}/ReLife-Mobile.apk

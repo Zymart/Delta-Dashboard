@@ -53,7 +53,7 @@ class MainActivity : AppCompatActivity() {
         private const val HOME_URL = "$BASE_URL/products"
         private const val APP_HOST = "relife-app-seven.vercel.app"
         private const val LATEST_RELEASE_API = "https://api.github.com/repos/Zymart/Delta-Dashboard/releases/latest"
-        private const val CURRENT_VERSION = "1.1.0"
+        private const val CURRENT_VERSION = "1.2.0"
         private const val PREFS_UPDATE = "relife_update_prefs"
         private const val WORK_NAME = "relife_notification_sync"
     }
@@ -168,7 +168,7 @@ class MainActivity : AppCompatActivity() {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
-        val request = PeriodicWorkRequestBuilder<ReLifeNotificationWorker>(15, TimeUnit.MINUTES)
+        val request = PeriodicWorkRequestBuilder<ReLifeNotificationWorker>(45, TimeUnit.MINUTES)
             .setConstraints(constraints)
             .build()
         WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
@@ -355,7 +355,7 @@ class MainActivity : AppCompatActivity() {
     private fun checkForAppUpdate() {
         val prefs = getSharedPreferences(PREFS_UPDATE, Context.MODE_PRIVATE)
         val lastCheck = prefs.getLong("last_check_ms", 0L)
-        if (System.currentTimeMillis() - lastCheck < TimeUnit.HOURS.toMillis(6)) return
+        if (System.currentTimeMillis() - lastCheck < TimeUnit.HOURS.toMillis(1)) return
         prefs.edit().putLong("last_check_ms", System.currentTimeMillis()).apply()
 
         ioExecutor.execute {
