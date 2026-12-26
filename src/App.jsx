@@ -182,8 +182,12 @@ export default function App() {
     '/transactions': alerts.length,
     '/orders': orders?.filter((o) => o.status === 'pending').length,
   };
-  const login = () => navigate('/login?next=' + encodeURIComponent(path));
+  const login = () => navigate('/login?next=' + encodeURIComponent(path + location.search));
   const returnTo = new URLSearchParams(location.search).get('next');
+  const safeReturnTo =
+    returnTo && returnTo.startsWith('/') && !returnTo.startsWith('//') && pages[returnTo.split('?')[0]]
+      ? returnTo
+      : '';
   const showTabs = !setup && !needsOnboarding && !authModes[path] && !(path === '/transactions' && dealId);
   const tabRoutes = ready
     ? ['/products', '/giveaways', '/transactions', '/referrals']
@@ -359,7 +363,7 @@ export default function App() {
           initialEmail={user?.email || ''}
           oauthConfigured={!!state.oauthConfigured}
           resetToken={new URLSearchParams(location.search).get('token') || ''}
-          onNavigate={(target) => navigate(target === '/products' && pages[returnTo] ? returnTo : target)}
+          onNavigate={(target) => navigate(target === '/products' && safeReturnTo ? safeReturnTo : target)}
           onAuthChanged={loadSession}
           onLogout={logout}
         />

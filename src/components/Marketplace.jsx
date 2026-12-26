@@ -7,6 +7,7 @@ import {
   Copy,
   ImagePlus,
   LayoutGrid,
+  Link2,
   List,
   Minus,
   Pencil,
@@ -1058,6 +1059,19 @@ function Buy({ post, store, initialOptionIndex = 0, cancel, onDeal }) {
   );
 }
 
+function postShareUrl(postId) {
+  return `${location.origin}/products?post=${encodeURIComponent(postId)}`;
+}
+
+async function copyShareLink(url) {
+  try {
+    await navigator.clipboard.writeText(url);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function Details({ post, store, close, visit, edit, buy, authenticated, canPin, onTogglePin, pinning }) {
   const [current, select] = useState(0);
   const [pickedOption, setPickedOption] = useState(0);
@@ -1066,6 +1080,14 @@ function Details({ post, store, close, visit, edit, buy, authenticated, canPin, 
   const pictures = [post.banner, ...post.images];
   const choices = Array.isArray(post.options) ? post.options : [];
   const activeOption = choices.length ? choices[pickedOption] || choices[0] : null;
+  const shareUrl = postShareUrl(post.id);
+  async function handleCopyLink() {
+    const ok = await copyShareLink(shareUrl);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  }
   return (
     <Dialog title="Product details" close={close} wide>
       <div className="post-columns detail market-details">
@@ -1093,13 +1115,28 @@ function Details({ post, store, close, visit, edit, buy, authenticated, canPin, 
           )}
         </div>
         <div className="min-w-0 space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="page-title">{post.name}</h2>
-            {post.pinned && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/35 bg-amber-400/15 px-2.5 py-0.5 text-xs font-semibold text-amber-200">
-                <Pin size={12} /> Pinned
-              </span>
-            )}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="page-title">{post.name}</h2>
+              {post.pinned && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/35 bg-amber-400/15 px-2.5 py-0.5 text-xs font-semibold text-amber-200">
+                  <Pin size={12} /> Pinned
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn !min-h-8 !px-2.5 text-xs"
+              onClick={handleCopyLink}
+              title="Copy direct link to advertise this post"
+            >
+              {copied ? <Check size={14} className="text-emerald-300" /> : <Link2 size={14} />}
+              {copied ? 'Link copied!' : 'Copy post link'}
+            </button>
+          </div>
+          <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/25 px-3 py-1.5 text-[11.5px]">
+            <Link2 size={13} className="shrink-0 text-cyan-300" />
+            <span className="min-w-0 flex-1 select-all truncate font-mono text-zinc-300">{shareUrl}</span>
           </div>
           <div className="bar">
             <b className="price">{pesos.format(activeOption ? activeOption.price : post.price)}</b>
@@ -1242,7 +1279,35 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
   const [sort, order] = useState('Newest');
   const [list, toggle] = useState(false);
   const [pinningId, setPinningId] = useState('');
+  const [copiedPostId, setCopiedPostId] = useState('');
+  const handledUrlPost = useRef('');
   const version = useRef(0);
+
+  function syncPostUrl(postId) {
+    if (mine) return;
+    const params = new URLSearchParams(location.search);
+    if (postId) params.set('post', postId);
+    else params.delete('post');
+    const qs = params.toString();
+    const target = location.pathname + (qs ? '?' + qs : '');
+    if (location.pathname + location.search !== target) {
+      history.replaceState({}, '', target);
+    }
+  }
+
+  function openPostDetail(post) {
+    if (!post) return;
+    open({ type: 'detail', post });
+    syncPostUrl(post.id);
+  }
+
+  async function copyCardLink(postId) {
+    const ok = await copyShareLink(postShareUrl(postId));
+    if (ok) {
+      setCopiedPostId(postId);
+      setTimeout(() => setCopiedPostId((cur) => (cur === postId ? '' : cur)), 1800);
+    }
+  }
   async function load() {
     const id = ++version.current;
     try {
@@ -1324,7 +1389,21 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
       setPinningId('');
     }
   }
-  const close = () => open(null);
+  useEffect(() => {
+    if (mine || !data?.posts?.length) return;
+    const requestedPostId = new URLSearchParams(location.search).get('post') || '';
+    if (!requestedPostId || handledUrlPost.current === requestedPostId) return;
+    const match = data.posts.find((p) => p.id === requestedPostId);
+    if (match) {
+      handledUrlPost.current = requestedPostId;
+      open({ type: 'detail', post: match });
+    }
+  }, [mine, data]);
+
+  const close = () => {
+    open(null);
+    syncPostUrl('');
+  };
   if (!data)
     return (
       <div className="empty">
@@ -1583,7 +1662,7 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
                   {p.pinned ? 'Unpin' : 'Pin'}
                 </button>
               )}
-              <button className="listing-body" onClick={() => open({ type: 'detail', post: p })}>
+              <button className="listing-body" onClick={() => openPostDetail(p)}>
                 <img className="cover" src={p.banner} alt="" loading="lazy" />
                 <span className="listing-info">
                   <strong className="listing-title" title={p.name}>
@@ -1604,16 +1683,34 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
                   )}
                 </span>
               </button>
-              {manage && storePermOf(byId.get(p.storeId), 'edit_post') && (
+              <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-white/10 px-3 py-2">
                 <button
-                  className="edit-post"
-                  aria-label={'Edit ' + p.name}
-                  onClick={() => open({ type: 'post', post: p })}
+                  type="button"
+                  className="btn plain !min-h-8 !px-2.5 text-xs text-cyan-200 hover:text-white"
+                  aria-label={'Copy direct link for ' + p.name}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    copyCardLink(p.id);
+                  }}
                 >
-                  <Pencil size={16} />
-                  Edit
+                  {copiedPostId === p.id ? <Check size={14} className="text-emerald-300" /> : <Link2 size={14} />}
+                  {copiedPostId === p.id ? 'Copied!' : 'Copy link'}
                 </button>
-              )}
+                {manage && storePermOf(byId.get(p.storeId), 'edit_post') && (
+                  <button
+                    type="button"
+                    className="btn plain !min-h-8 !px-2.5 text-xs"
+                    aria-label={'Edit ' + p.name}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      open({ type: 'post', post: p });
+                    }}
+                  >
+                    <Pencil size={14} />
+                    Edit
+                  </button>
+                )}
+              </div>
             </article>
           ))}
         </div>
@@ -1682,7 +1779,7 @@ function Catalog({ mine, embedded = false, authenticated, currentProfileId = '',
           buy={(optionIndex = 0) =>
             authenticated
               ? open({ type: 'buy', post: selected, optionIndex })
-              : navigate('/login?next=/products')
+              : navigate('/login?next=' + encodeURIComponent('/products?post=' + selected.id))
           }
           visit={() => {
             close();
