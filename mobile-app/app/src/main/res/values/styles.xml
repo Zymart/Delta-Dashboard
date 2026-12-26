@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ReLifeMobile" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">#101115</item>
+        <item name="android:statusBarColor">#101115</item>
+        <item name="android:navigationBarColor">#101115</item>
+        <item name="colorPrimary">#FF545C</item>
+        <item name="colorPrimaryDark">#101115</item>
+        <item name="colorAccent">#FF545C</item>
+    </style>
+</resources>

@@ -16,6 +16,7 @@ import {
   ReceiptText,
   Shield,
   ShoppingBag,
+  Smartphone,
   Store,
   UserPlus,
   UserRound,
@@ -84,6 +85,20 @@ export default function App() {
   const [sidebar, setSidebar] = useState(false);
   const [compact, setCompact] = useState(false);
   const [discordModal, setDiscordModal] = useState(false);
+  const [appModal, setAppModal] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState(null);
+  const [isInstalledApp, setIsInstalledApp] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia?.('(display-mode: standalone)')?.matches ||
+      window.navigator?.standalone === true ||
+      navigator.userAgent.includes('ReLifeMobileApp')
+    );
+  });
+  const isIosBrowser =
+    typeof navigator !== 'undefined' &&
+    /iPad|iPhone|iPod/.test(navigator.userAgent) &&
+    !window.MSStream;
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const drawer = useRef(null);
@@ -112,6 +127,39 @@ export default function App() {
       if (id === sessionRequest.current) setError('Could not load your account. Refresh to try again.');
     }
   }, []);
+  useEffect(() => {
+    const onPrompt = (e) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    const onInstalled = () => {
+      setInstallPrompt(null);
+      setIsInstalledApp(true);
+      setAppModal(false);
+    };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onPrompt);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  async function triggerPwaInstall() {
+    if (!installPrompt) return;
+    try {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      if (choice?.outcome === 'accepted') {
+        setInstallPrompt(null);
+        setIsInstalledApp(true);
+        setAppModal(false);
+      }
+    } catch {
+      // Ignore if browser rejects prompt
+    }
+  }
+
   const loadProducts = useCallback(async () => {
     try {
       setProducts((await request('products')).products);
@@ -169,6 +217,8 @@ export default function App() {
   const [title, , section] = pages[path] || ['Account'];
   const discordInviteUrl = config.discordInviteUrl || config.supportDiscordUrl || '';
   const discordServerName = config.discordServerName || 'ReLife Discord Server';
+  const mobileApkUrl =
+    config.mobileApkUrl || 'https://github.com/Zymart/Delta-Dashboard/releases/latest/download/ReLife-Mobile.apk';
   const name = user?.globalName || user?.username || user?.email || 'Account';
   const unread =
     notifications.filter(
@@ -316,10 +366,23 @@ export default function App() {
           </nav>
         )}
         <div className="side-foot">
+          {!isInstalledApp && (
+            <button
+              type="button"
+              className="nav-link text-cyan-200 hover:text-white"
+              onClick={() => {
+                setSidebar(false);
+                setAppModal(true);
+              }}
+            >
+              <Smartphone size={18} />
+              Get Mobile App
+            </button>
+          )}
           {config.clonerApkUrl && (
             <a href={config.clonerApkUrl} className="nav-link">
               <Download size={18} />
-              Download APK
+              Cloner APK (Cloud)
               <ArrowUpRight size={15} className="ml-auto" />
             </a>
           )}
@@ -700,6 +763,67 @@ export default function App() {
               Menu
             </button>
           </nav>
+        )}
+        {appModal && (
+          <Dialog title="Get ReLife Mobile App" close={() => setAppModal(false)}>
+            <div className="editor space-y-4">
+              <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                <img src="/icons/icon-192.png" alt="ReLife" className="h-12 w-12 rounded-xl" />
+                <div className="min-w-0">
+                  <strong className="block text-sm text-white">ReLife for Your Main Phone</strong>
+                  <span className="muted text-xs">
+                    Browse Store &amp; Market, Midman chats, Giveaways, and Keys fullscreen — no root needed.
+                  </span>
+                </div>
+              </div>
+              <div className="space-y-2.5 rounded-xl border border-cyan-400/25 bg-cyan-400/[0.06] p-3.5">
+                <strong className="block text-xs font-semibold uppercase tracking-wide text-cyan-200">
+                  Option 1 · Instant Web App (Android &amp; iPhone)
+                </strong>
+                {installPrompt ? (
+                  <>
+                    <p className="text-xs leading-5 text-zinc-300">
+                      Installs straight to your home screen with 0 storage bloat and automatic updates.
+                    </p>
+                    <button type="button" className="btn primary w-full" onClick={triggerPwaInstall}>
+                      <Smartphone size={16} />
+                      Install ReLife Web App
+                    </button>
+                  </>
+                ) : isIosBrowser ? (
+                  <p className="text-xs leading-5 text-zinc-300">
+                    On iPhone Safari: tap the <b>Share</b> icon at the bottom of your screen, then choose{' '}
+                    <b>Add to Home Screen</b>.
+                  </p>
+                ) : (
+                  <p className="text-xs leading-5 text-zinc-300">
+                    Open your browser menu (<b>⋮</b>) and tap <b>Install app</b> or <b>Add to Home screen</b> to run
+                    ReLife fullscreen on Android or iPhone.
+                  </p>
+                )}
+              </div>
+              <div className="space-y-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-3.5">
+                <strong className="block text-xs font-semibold uppercase tracking-wide text-zinc-200">
+                  Option 2 · Android APK (Main Phone)
+                </strong>
+                <p className="text-xs leading-5 text-zinc-400">
+                  Prefer a standalone Android installer? Download the official ReLife Mobile APK (separate from the
+                  Cloud Phone Root Cloner).
+                </p>
+                <a
+                  href={mobileApkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn w-full"
+                  onClick={() => setAppModal(false)}
+                >
+                  <Download size={16} />
+                  Download ReLife Mobile APK
+                  <ArrowUpRight size={15} className="ml-auto" />
+                </a>
+              </div>
+            </div>
+          </Dialog>
         )}
         {discordModal && (
           <Dialog title="Join ReLife Discord Server?" close={() => setDiscordModal(false)}>

@@ -9,3 +9,7 @@ backup-*.json
 scripts/demo.mjs
 scripts/demo/
 .vercel/
+mobile-app/.gradle/
+mobile-app/build/
+mobile-app/app/build/
+mobile-app/local.properties

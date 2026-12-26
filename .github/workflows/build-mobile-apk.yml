@@ -1,0 +1,69 @@
+name: Build ReLife Mobile APK
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'mobile-app/**'
+      - '.github/workflows/build-mobile-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          validate-wrappers: false
+
+      - name: Prepare signing keystore
+        run: |
+          if [ -n "${{ secrets.RELIFE_MOBILE_KEYSTORE_B64 }}" ]; then
+            echo "${{ secrets.RELIFE_MOBILE_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/relife-mobile.jks"
+          else
+            keytool -genkeypair -v \
+              -keystore "$RUNNER_TEMP/relife-mobile.jks" \
+              -storepass "${RELIFE_MOBILE_KEYSTORE_PASS:-relife2026}" \
+              -alias "${RELIFE_MOBILE_KEY_ALIAS:-relife}" \
+              -keypass "${RELIFE_MOBILE_KEY_PASS:-relife2026}" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=ReLife Mobile, O=ReLife, C=PH"
+          fi
+          echo "RELIFE_MOBILE_KEYSTORE=$RUNNER_TEMP/relife-mobile.jks" >> "$GITHUB_ENV"
+
+      - name: Build ReLife Mobile Release APK
+        working-directory: mobile-app
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/ReLife-Mobile.apk"
+          ls -lh "$RUNNER_TEMP/ReLife-Mobile.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ReLife-Mobile-APK
+          path: ${{ runner.temp }}/ReLife-Mobile.apk
+
+      - name: Publish ReLife Mobile Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mobile-v1.0.0
+          name: ReLife Mobile App (Main Phone)
+          make_latest: true
+          body: |
+            ### ReLife Mobile App (Main Phone)
+            - Fullscreen ReLife Store, Marketplace, Midman Chats, Giveaways, Referrals, and My Keys on your main phone — **no root required**.
+            - Supports QR code & vouch proof photo uploads, transcript downloads, pull-to-refresh, Discord login, and direct `/products?post=...` deep links.
+            - Always stays synced with the live ReLife website.
+          files: ${{ runner.temp }}/ReLife-Mobile.apk
