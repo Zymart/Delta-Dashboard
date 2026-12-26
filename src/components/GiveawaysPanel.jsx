@@ -7,6 +7,7 @@ import {
   Gift,
   Plus,
   RefreshCw,
+  RotateCcw,
   RotateCw,
   Trash2,
   Trophy,
@@ -218,6 +219,7 @@ export default function GiveawaysPanel({ onNavigate, onRequireAuth }) {
     description: '',
   });
   const [busyId, setBusyId] = useState('');
+  const [confirmCancelId, setConfirmCancelId] = useState('');
 
   const load = useCallback(async () => {
     setError('');
@@ -403,7 +405,14 @@ export default function GiveawaysPanel({ onNavigate, onRequireAuth }) {
         setNotice('Giveaway deleted.');
       } else if (res.giveaway) {
         setGiveaways((prev) => prev.map((g) => (g.id === res.giveaway.id ? res.giveaway : g)));
-        setNotice('Giveaway cancelled.');
+        if (action === 'reopen') {
+          setSelectedId(res.giveaway.id);
+          setWinnerBanner(null);
+          setNotice(`Giveaway "${res.giveaway.prize}" reopened and added back to the queue!`);
+        } else {
+          setConfirmCancelId('');
+          setNotice('Giveaway cancelled. You can click Redo / Reopen below anytime to restore it.');
+        }
       }
     } catch (err) {
       setError(err.message);
@@ -810,14 +819,25 @@ export default function GiveawaysPanel({ onNavigate, onRequireAuth }) {
                         >
                           <RotateCw size={14} /> Load on Wheel
                         </button>
-                        <button
-                          type="button"
-                          className="btn plain error text-xs"
-                          disabled={!!busyId}
-                          onClick={() => manageGiveaway('cancel', g.id)}
-                        >
-                          <XCircle size={14} /> Cancel
-                        </button>
+                        {confirmCancelId === g.id ? (
+                          <button
+                            type="button"
+                            className="btn error text-xs"
+                            disabled={!!busyId}
+                            onClick={() => manageGiveaway('cancel', g.id)}
+                          >
+                            <XCircle size={14} /> Confirm Cancel?
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn plain error text-xs"
+                            disabled={!!busyId}
+                            onClick={() => setConfirmCancelId(g.id)}
+                          >
+                            <XCircle size={14} /> Cancel
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="btn plain error text-xs"
@@ -877,7 +897,16 @@ export default function GiveawaysPanel({ onNavigate, onRequireAuth }) {
                   </div>
                 )}
                 {canManage && (
-                  <div className="flex justify-end">
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <button
+                      type="button"
+                      className="btn primary text-xs"
+                      disabled={!!busyId}
+                      onClick={() => manageGiveaway('reopen', g.id)}
+                    >
+                      <RotateCcw size={14} />
+                      {g.status === 'cancelled' ? 'Redo / Reopen' : 'Redo Giveaway'}
+                    </button>
                     <button
                       type="button"
                       className="btn plain error text-xs"

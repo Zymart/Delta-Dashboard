@@ -318,6 +318,22 @@ export async function handleGiveaways(req, store) {
         return json({ ok: true, giveaway: presentGiveaway(next, profileMap, viewerId, viewerInviteCount) });
       }
 
+      if (action === 'reopen') {
+        if (!canManage) return json({ error: 'Only Staff and Owner can reopen giveaways.' }, 403);
+        const current = await store.getJson(key);
+        if (!current) return json({ error: 'Giveaway not found.' }, 404);
+        const clearWinners = body.clearWinners === true || current.status === 'completed';
+        const next = {
+          ...current,
+          status: 'open',
+          ...(clearWinners ? { winners: [] } : {}),
+          updatedAt: now(),
+        };
+        await store.setJson(key, next);
+        const profileMap = await getPublicProfileMap(store);
+        return json({ ok: true, giveaway: presentGiveaway(next, profileMap, viewerId, viewerInviteCount) });
+      }
+
       if (action === 'delete') {
         if (!canManage) return json({ error: 'Only Staff and Owner can delete giveaways.' }, 403);
         await store.deleteKey(key);

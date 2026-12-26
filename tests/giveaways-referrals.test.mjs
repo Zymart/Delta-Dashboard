@@ -242,6 +242,32 @@ test('Permanent unique invite codes, discovery onboarding, profile setup, and Gi
   assert.equal(spinData.pickedWinner.name, 'AlicePro');
   assert.equal(spinData.giveaway.status, 'completed');
   assert.equal(spinData.giveaway.winners.length, 1);
+
+  // 8) Staff can cancel and Redo/Reopen a giveaway while keeping all participants intact
+  const cancelRes = await handleGiveaways(
+    makeReq('https://example.test/api/giveaways', {
+      method: 'POST',
+      cookie: staff.cookie,
+      body: { action: 'cancel', id: giveaway.id },
+    }),
+    store,
+  );
+  assert.equal(cancelRes.status, 200);
+  assert.equal((await cancelRes.json()).giveaway.status, 'cancelled');
+
+  const reopenRes = await handleGiveaways(
+    makeReq('https://example.test/api/giveaways', {
+      method: 'POST',
+      cookie: staff.cookie,
+      body: { action: 'reopen', id: giveaway.id, clearWinners: true },
+    }),
+    store,
+  );
+  assert.equal(reopenRes.status, 200);
+  const reopened = (await reopenRes.json()).giveaway;
+  assert.equal(reopened.status, 'open');
+  assert.equal(reopened.entryCount, 1);
+  assert.equal(reopened.winners.length, 0);
 });
 
 test('1 account per IP blocks alt registration, same-IP invite farming, and duplicate-IP giveaway joins', async () => {
