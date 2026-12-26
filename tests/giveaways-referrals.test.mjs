@@ -9,6 +9,8 @@ import { handleReferrals } from '../netlify/functions/referrals.mjs';
 import { handleGiveaways } from '../netlify/functions/giveaways.mjs';
 import { handleAccount } from '../netlify/functions/auth-account.mjs';
 import { handleMarketplace } from '../netlify/functions/marketplace.mjs';
+import { handleAppAuth } from '../netlify/functions/app-auth.mjs';
+import { hashPassword } from '../netlify/functions/lib/crypto.mjs';
 import { getClientIpHash } from '../netlify/functions/lib/http.mjs';
 
 function makeCookie(account) {
@@ -565,4 +567,140 @@ test('Users get 1 free self-service HWID reset per 24h on their own active bound
   assert.equal(nextDayReset.status, 200);
   const nextDayData = await nextDayReset.json();
   assert.equal(nextDayData.keys[0].hwidBound, false);
+});
+
+test('App login supports resendCode and in-app Reset HWID key picker (1 reset per 24h)', async () => {
+  const store = createMemoryStore();
+  const acc = {
+    id: 'acc_app_flow',
+    email: 'appflow@example.com',
+    emailHash: '0123456789abcdef',
+    passwordHash: hashPassword('SecretPass123!'),
+    emailVerified: true,
+    discordId: '500001',
+    discordUsername: 'appflow',
+    discordGlobalName: 'App Flow',
+    discordAvatar: '',
+    keyIds: ['RL-APP-RESET-0001'],
+    notifications: [],
+    tokenVersion: 1,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  await saveAccount(store, acc);
+  const { emailKeyHash } = await import('../netlify/functions/lib/crypto.mjs');
+  await store.setJson(`email_index/${emailKeyHash(acc.email)}`, { accountId: acc.id });
+  await store.setJson('keys/RL-APP-RESET-0001', {
+    key: 'RL-APP-RESET-0001',
+    status: 'active',
+    tier: 'pro',
+    maxClones: 9,
+    durationDays: 30,
+    ownerAccountId: acc.id,
+    ownerDiscordId: acc.discordId,
+    redeemedAt: new Date().toISOString(),
+    hwidBinding: { hardwareHash: 'old_device_hash', deviceLabel: 'Old Cloud Phone', boundAt: new Date().toISOString() },
+    createdAt: new Date().toISOString(),
+  });
+
+  // 1) startLogin sends first OTP
+  const startRes = await handleAppAuth(
+    makeReq('https://example.test/api/app-auth', {
+      method: 'POST',
+      body: {
+        action: 'startLogin',
+        email: acc.email,
+        password: 'SecretPass123!',
+        deviceLabel: 'New Cloud Phone',
+        hardwareHash: 'new_device_hash',
+      },
+    }),
+    store,
+  );
+  assert.equal(startRes.status, 200);
+  const { challengeId } = await startRes.json();
+
+  // 2) Immediate resendCode hits 30s cooldown (429), then succeeds once cooldown elapses
+  const tooFast = await handleAppAuth(
+    makeReq('https://example.test/api/app-auth', {
+      method: 'POST',
+      body: { action: 'resendCode', challengeId },
+    }),
+    store,
+  );
+  assert.equal(tooFast.status, 429);
+
+  const otpRec = await store.getJson(`app_otp/${challengeId}`);
+  otpRec.lastSentAt = Date.now() - 35_000;
+  await store.setJson(`app_otp/${challengeId}`, otpRec);
+
+  const resent = await handleAppAuth(
+    makeReq('https://example.test/api/app-auth', {
+      method: 'POST',
+      body: { action: 'resendCode', challengeId },
+    }),
+    store,
+  );
+  assert.equal(resent.status, 200);
+
+  // Read the fresh code from account notifications
+  const updatedAcc = await store.getJson(`accounts/${acc.id}`);
+  const freshNotif = updatedAcc.notifications.find((n) => n.type === 'app_login_code' && !n.resolved);
+  assert.ok(freshNotif?.loginCode);
+
+  // 3) verifyCode returns key bound to Old Cloud Phone with canResetHwid=true
+  const verified = await handleAppAuth(
+    makeReq('https://example.test/api/app-auth', {
+      method: 'POST',
+      body: {
+        action: 'verifyCode',
+        challengeId,
+        code: freshNotif.loginCode,
+        fingerprint: { hardwareHash: 'new_device_hash' },
+      },
+    }),
+    store,
+  );
+  assert.equal(verified.status, 200);
+  const verData = await verified.json();
+  assert.equal(verData.keys.length, 1);
+  assert.equal(verData.keys[0].selectable, false);
+  assert.equal(verData.keys[0].canResetHwid, true);
+
+  // 4) resetKeyHwid unlocks the key right inside the app picker!
+  const resetRes = await handleAppAuth(
+    makeReq('https://example.test/api/app-auth', {
+      method: 'POST',
+      body: {
+        action: 'resetKeyHwid',
+        selectionToken: verData.selectionToken,
+        keyId: verData.keys[0].keyId,
+        hardwareHash: 'new_device_hash',
+      },
+    }),
+    store,
+  );
+  assert.equal(resetRes.status, 200);
+  const resetData = await resetRes.json();
+  assert.equal(resetData.keys[0].selectable, true);
+  assert.equal(resetData.keys[0].hwidBound, false);
+  assert.equal(resetData.keys[0].canResetHwid, false);
+  assert.ok(resetData.keys[0].nextSelfHwidResetAt);
+
+  // 5) selectKey now succeeds on the newly unlocked key!
+  const selRes = await handleAppAuth(
+    makeReq('https://example.test/api/app-auth', {
+      method: 'POST',
+      body: {
+        action: 'selectKey',
+        selectionToken: verData.selectionToken,
+        keyId: resetData.keys[0].keyId,
+        hardwareHash: 'new_device_hash',
+      },
+    }),
+    store,
+  );
+  assert.equal(selRes.status, 200);
+  const selData = await selRes.json();
+  assert.equal(selData.key, 'RL-APP-RESET-0001');
 });

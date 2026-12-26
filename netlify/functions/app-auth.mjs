@@ -20,8 +20,10 @@ import {
   saveAccount,
 } from './lib/store.mjs';
 import { json } from './lib/http.mjs';
+import { SELF_HWID_RESET_COOLDOWN_MS } from './lib/license-core.mjs';
 
 const APP_OTP_TTL_MS = 5 * 60 * 1000;
+const APP_OTP_RESEND_COOLDOWN_MS = 30 * 1000;
 const SELECT_TTL_MS = 30 * 60 * 1000;
 const LOCKOUT_MS = 10 * 60 * 1000;
 
@@ -44,6 +46,10 @@ function buildPickerList(keys, selectionToken, fpHash, now) {
     const boundToOtherDevice = Boolean(bound && !boundToThisDevice);
 
     const selectable = !banned && !expired && (!bound || boundToThisDevice);
+    const lastResetMs = k.lastSelfHwidResetAt ? Date.parse(k.lastSelfHwidResetAt) : NaN;
+    const nextResetMs = Number.isFinite(lastResetMs) ? lastResetMs + SELF_HWID_RESET_COOLDOWN_MS : 0;
+    const nextSelfHwidResetAt = nextResetMs > now ? new Date(nextResetMs).toISOString() : '';
+    const canResetHwid = Boolean(!banned && !expired && bound && !nextSelfHwidResetAt);
     const stateReason = banned
       ? 'BANNED'
       : expired
@@ -67,6 +73,8 @@ function buildPickerList(keys, selectionToken, fpHash, now) {
       boundDeviceLabel: k.hwidBinding?.deviceLabel || '',
       boundToThisDevice,
       boundToOtherDevice,
+      canResetHwid,
+      nextSelfHwidResetAt,
       expired,
       banned,
       selectable,
@@ -84,7 +92,9 @@ function buildPickerList(keys, selectionToken, fpHash, now) {
  *  Step 3 (`selectKey`): consumes single-use `selectionToken` for an available key (no HWID connected, or already bound to THIS device)
  *                        so Kotlin immediately performs full 2-way ECDSA P-256 hardware keystore attestation via `/api/verify-key`!
  */
-export default async (req) => {
+export default (req) => handleAppAuth(req, getLicenseStore());
+
+export async function handleAppAuth(req, store) {
   if (req.method !== 'POST') {
     return json({ ok: false, error: 'METHOD_NOT_ALLOWED' }, 405);
   }
@@ -94,7 +104,6 @@ export default async (req) => {
   }
 
   const action = String(body.action || '').trim();
-  const store = getLicenseStore();
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
 
@@ -148,6 +157,7 @@ export default async (req) => {
       hardwareHash,
       codeHash: sha256Hex(`app_otp:${challengeId}:${code}`),
       attempts: 0,
+      lastSentAt: now,
       expiresAt: now + APP_OTP_TTL_MS,
       used: false,
       createdAt: nowIso,
@@ -173,7 +183,75 @@ export default async (req) => {
       ok: true,
       challengeId,
       expiresInSec: 300,
+      cooldownSec: 30,
       message: 'Verification code sent to your ReLife website Notifications tab!',
+    });
+  }
+
+  if (action === 'resendCode') {
+    const challengeId = String(body.challengeId || '').trim();
+    if (!challengeId) {
+      return json({ ok: false, code: 'INVALID_CHALLENGE', message: 'Sign in again to request a new code.' }, 400);
+    }
+    const challenge = await store.getJson(`app_otp/${challengeId}`);
+    if (!challenge || challenge.used) {
+      return json({ ok: false, code: 'CODE_EXPIRED', message: 'Login session expired. Tap Back and sign in again.' }, 400);
+    }
+    const elapsed = now - Number(challenge.lastSentAt || Date.parse(challenge.createdAt || '') || 0);
+    if (elapsed < APP_OTP_RESEND_COOLDOWN_MS) {
+      const waitSec = Math.ceil((APP_OTP_RESEND_COOLDOWN_MS - elapsed) / 1000);
+      return json(
+        { ok: false, code: 'RESEND_COOLDOWN', waitSec, message: `Wait ${waitSec}s before resending a new code.` },
+        429,
+      );
+    }
+    const account = await getAccountById(store, challenge.accountId);
+    if (!account || account.banned) {
+      return json({ ok: false, code: 'ACCOUNT_NOT_FOUND', message: 'Account unavailable.' }, 403);
+    }
+    if (Array.isArray(account.notifications)) {
+      for (const n of account.notifications) {
+        if (n.type === 'app_login_code' && !n.resolved) {
+          n.resolved = true;
+          n.loginCode = '';
+        }
+      }
+      await saveAccount(store, account);
+    }
+
+    const code = generateSixDigitCode();
+    const deviceLabel = String(challenge.deviceLabel || 'Android Device');
+    await store.setJson(`app_otp/${challengeId}`, {
+      ...challenge,
+      codeHash: sha256Hex(`app_otp:${challengeId}:${code}`),
+      attempts: 0,
+      lastSentAt: now,
+      expiresAt: now + APP_OTP_TTL_MS,
+      used: false,
+    });
+
+    await appendAccountNotification(store, {
+      accountId: account.id,
+      discordId: account.discordId,
+      notification: {
+        id: `login_${now}`,
+        type: 'app_login_code',
+        title: `${deviceLabel} Login Verification Code`,
+        message: `Enter this new 6-digit code in the ReLife app to authorize ${deviceLabel}. Expires in 5 minutes.`,
+        loginCode: code,
+        deviceLabel,
+        createdAt: nowIso,
+        expiresAt: new Date(now + APP_OTP_TTL_MS).toISOString(),
+        resolved: false,
+      },
+    });
+
+    return json({
+      ok: true,
+      challengeId,
+      expiresInSec: 300,
+      cooldownSec: 30,
+      message: 'A new 6-digit verification code was sent to your website Notifications tab!',
     });
   }
 
@@ -333,6 +411,87 @@ export default async (req) => {
         pickerList.length === 0
           ? 'No registered or redeemed key inside your account. You must redeem it first on the website.'
           : `${pickerList.length} key(s) synced!`,
+    });
+  }
+
+  if (action === 'resetKeyHwid') {
+    const selectionToken = String(body.selectionToken || '').trim();
+    const keyId = String(body.keyId || '').trim();
+    const fpHash = String(body.hardwareHash || '').trim();
+
+    if (!selectionToken || !keyId) {
+      return json({ ok: false, code: 'INVALID_SELECTION', message: 'Pick a key to reset first.' }, 400);
+    }
+    const sel = await store.getJson(`app_select/${selectionToken}`);
+    if (!sel || now > Number(sel.expiresAt || 0)) {
+      return json({ ok: false, code: 'SESSION_EXPIRED', message: 'Session expired. Sign in again.' }, 400);
+    }
+    if (sel.hardwareHash && fpHash && sel.hardwareHash !== fpHash) {
+      return json({ ok: false, code: 'DEVICE_MISMATCH', message: 'Device fingerprint mismatch.' }, 403);
+    }
+
+    const rawKey = sel.keyMap?.[keyId];
+    if (!rawKey) {
+      return json({ ok: false, code: 'KEY_NOT_FOUND', message: 'Selected key not found.' }, 404);
+    }
+    const rec = await store.getJson(`keys/${rawKey}`);
+    if (!rec) {
+      return json({ ok: false, code: 'KEY_NOT_FOUND', message: 'License key no longer exists.' }, 404);
+    }
+
+    const owned =
+      (sel.accountId && rec.ownerAccountId === sel.accountId) ||
+      (sel.discordId && rec.ownerDiscordId === sel.discordId);
+    if (!owned) {
+      return json({ ok: false, code: 'FORBIDDEN', message: 'Key does not belong to this account.' }, 403);
+    }
+    if (rec.status !== 'active') {
+      return json({ ok: false, code: 'KEY_BANNED', message: 'Only active keys can reset HWID.' }, 403);
+    }
+    if (rec.expiresAt && new Date(rec.expiresAt).getTime() <= now) {
+      return json({ ok: false, code: 'KEY_EXPIRED', message: 'This key has expired.' }, 403);
+    }
+    if (!rec.hwidBinding) {
+      return json({ ok: false, code: 'NOT_BOUND', message: 'This key is not linked to any device yet.' }, 400);
+    }
+
+    const lastResetMs = rec.lastSelfHwidResetAt ? Date.parse(rec.lastSelfHwidResetAt) : NaN;
+    if (Number.isFinite(lastResetMs) && now - lastResetMs < SELF_HWID_RESET_COOLDOWN_MS) {
+      const remainMs = SELF_HWID_RESET_COOLDOWN_MS - (now - lastResetMs);
+      const hrs = Math.floor(remainMs / 3600_000);
+      const mins = Math.ceil((remainMs % 3600_000) / 60_000);
+      const label = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+      return json(
+        {
+          ok: false,
+          code: 'RESET_COOLDOWN',
+          message: `Free HWID reset is limited to 1 per day. Next reset available in ${label}.`,
+        },
+        429,
+      );
+    }
+
+    rec.hwidBinding = null;
+    rec.lastSelfHwidResetAt = nowIso;
+    rec.selfHwidResetCount = Number(rec.selfHwidResetCount || 0) + 1;
+    await store.setJson(`keys/${rec.key}`, rec);
+
+    const effectiveFp = fpHash || sel.hardwareHash || '';
+    const keys = await getKeysForUser(store, { accountId: sel.accountId, discordId: sel.discordId });
+    const { keyMap, pickerList } = buildPickerList(keys, selectionToken, effectiveFp, now);
+
+    await store.setJson(`app_select/${selectionToken}`, {
+      ...sel,
+      hardwareHash: effectiveFp,
+      keyMap,
+      expiresAt: now + SELECT_TTL_MS,
+    });
+
+    return json({
+      ok: true,
+      resetKeyId: keyId,
+      keys: pickerList,
+      message: 'HWID reset! Select this key and tap Use Key to link your device.',
     });
   }
 
