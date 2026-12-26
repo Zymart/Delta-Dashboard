@@ -1,11 +1,13 @@
 package com.relife.mobile
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -28,15 +30,32 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
     companion object {
-        private const val HOME_URL = "https://relife-app-seven.vercel.app/products"
+        private const val BASE_URL = "https://relife-app-seven.vercel.app"
+        private const val HOME_URL = "$BASE_URL/products"
         private const val APP_HOST = "relife-app-seven.vercel.app"
+        private const val LATEST_RELEASE_API = "https://api.github.com/repos/Zymart/Delta-Dashboard/releases/latest"
+        private const val CURRENT_VERSION = "1.1.0"
+        private const val PREFS_UPDATE = "relife_update_prefs"
+        private const val WORK_NAME = "relife_notification_sync"
     }
 
     private lateinit var webView: WebView
@@ -45,9 +64,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var offlineOverlay: LinearLayout
     private lateinit var offlineDetail: TextView
 
+    private val ioExecutor = Executors.newSingleThreadExecutor()
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var lastBackPressMs = 0L
     private var initialLoadDone = false
+
+    private val notifPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* user choice handled */ }
 
     private val fileChooserLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -97,35 +120,77 @@ class MainActivity : AppCompatActivity() {
 
         swipeRefresh.setColorSchemeColors(Color.parseColor("#FF545C"))
         swipeRefresh.setProgressBackgroundColorSchemeColor(Color.parseColor("#1A1C24"))
-        swipeRefresh.setOnRefreshListener {
-            webView.reload()
-        }
-        // Only enable pull-to-refresh when scrolled to the very top of the page
+        swipeRefresh.setOnRefreshListener { webView.reload() }
         swipeRefresh.setOnChildScrollUpCallback { _, _ -> webView.scrollY > 0 }
+
+        NotificationHelper.ensureChannels(this)
+        requestNotificationPermissionIfNeeded()
+        scheduleBackgroundNotifications()
 
         configureWebView()
         setupBackNavigation()
 
-        val launchUrl = extractDeepLink(intent) ?: HOME_URL
+        val launchUrl = extractTargetUrl(intent) ?: HOME_URL
         webView.loadUrl(launchUrl)
+        checkForAppUpdate()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val deepLink = extractDeepLink(intent)
-        if (deepLink != null) {
+        val target = extractTargetUrl(intent)
+        if (target != null) {
             offlineOverlay.visibility = View.GONE
-            webView.loadUrl(deepLink)
+            webView.loadUrl(target)
         }
     }
 
     override fun onPause() {
         super.onPause()
-        CookieManager.getInstance().flush()
+        syncSessionCookie()
     }
 
-    private fun extractDeepLink(intent: Intent?): String? {
+    override fun onDestroy() {
+        ioExecutor.shutdownNow()
+        super.onDestroy()
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < 33) return
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun scheduleBackgroundNotifications() {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val request = PeriodicWorkRequestBuilder<ReLifeNotificationWorker>(15, TimeUnit.MINUTES)
+            .setConstraints(constraints)
+            .build()
+        WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
+            WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            request,
+        )
+    }
+
+    private fun syncSessionCookie() {
+        val cm = CookieManager.getInstance()
+        cm.flush()
+        val cookie = cm.getCookie(BASE_URL)
+        if (!cookie.isNullOrBlank() && cookie.contains("delta_session=")) {
+            NotificationHelper.saveSessionCookie(applicationContext, cookie)
+            ioExecutor.execute { NotificationHelper.syncAndNotify(applicationContext) }
+        }
+    }
+
+    private fun extractTargetUrl(intent: Intent?): String? {
+        val fromNotif = intent?.getStringExtra(NotificationHelper.EXTRA_TARGET_URL)
+        if (!fromNotif.isNullOrBlank() && fromNotif.startsWith(BASE_URL)) return fromNotif
         val uri = intent?.data ?: return null
         return if (uri.scheme == "https" && uri.host == APP_HOST) uri.toString() else null
     }
@@ -152,7 +217,7 @@ class MainActivity : AppCompatActivity() {
             loadWithOverviewMode = true
             setSupportMultipleWindows(true)
             javaScriptCanOpenWindowsAutomatically = true
-            userAgentString = "$userAgentString ReLifeMobileApp/1.0"
+            userAgentString = "$userAgentString ReLifeMobileApp/$CURRENT_VERSION"
         }
 
         webView.webViewClient = object : WebViewClient() {
@@ -161,7 +226,6 @@ class MainActivity : AppCompatActivity() {
                 val host = (uri.host ?: "").lowercase()
                 val path = (uri.path ?: "").lowercase()
 
-                // Keep ReLife app pages and Discord OAuth flow inside the app
                 if (host == APP_HOST) return false
                 if (
                     (host == "discord.com" || host == "ptb.discord.com" || host == "canary.discord.com") &&
@@ -170,14 +234,13 @@ class MainActivity : AppCompatActivity() {
                     return false
                 }
 
-                // Open external sites (Discord server invites, APK links, Delta key links, etc.) outside
                 openExternal(uri)
                 return true
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
                 swipeRefresh.isRefreshing = false
-                CookieManager.getInstance().flush()
+                syncSessionCookie()
                 if (!initialLoadDone) {
                     initialLoadDone = true
                     splashOverlay.animate()
@@ -287,6 +350,69 @@ class MainActivity : AppCompatActivity() {
                 openExternal(Uri.parse(url))
             }
         }
+    }
+
+    private fun checkForAppUpdate() {
+        val prefs = getSharedPreferences(PREFS_UPDATE, Context.MODE_PRIVATE)
+        val lastCheck = prefs.getLong("last_check_ms", 0L)
+        if (System.currentTimeMillis() - lastCheck < TimeUnit.HOURS.toMillis(6)) return
+        prefs.edit().putLong("last_check_ms", System.currentTimeMillis()).apply()
+
+        ioExecutor.execute {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    setRequestProperty("User-Agent", "ReLifeMobileApp/$CURRENT_VERSION")
+                }
+                if (conn.responseCode != 200) return@execute
+                val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                val tag = json.optString("tag_name")
+                val remoteVersion = tag.removePrefix("mobile-v").removePrefix("v")
+                if (!isNewerVersion(remoteVersion, CURRENT_VERSION)) return@execute
+
+                var apkUrl = ""
+                val assets = json.optJSONArray("assets")
+                if (assets != null) {
+                    for (i in 0 until assets.length()) {
+                        val asset = assets.optJSONObject(i) ?: continue
+                        if (asset.optString("name").endsWith(".apk")) {
+                            apkUrl = asset.optString("browser_download_url")
+                            break
+                        }
+                    }
+                }
+                if (apkUrl.isBlank()) return@execute
+
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    AlertDialog.Builder(this)
+                        .setTitle("ReLife Update Available (v$remoteVersion)")
+                        .setMessage("A newer version of ReLife Mobile is ready to install.")
+                        .setNegativeButton("Later", null)
+                        .setPositiveButton("Download") { _, _ -> openExternal(Uri.parse(apkUrl)) }
+                        .show()
+                }
+            } catch (_: Exception) {
+                // Silent if offline or rate-limited
+            } finally {
+                conn?.disconnect()
+            }
+        }
+    }
+
+    private fun isNewerVersion(remote: String, local: String): Boolean {
+        val r = remote.split(".").mapNotNull { it.toIntOrNull() }
+        val l = local.split(".").mapNotNull { it.toIntOrNull() }
+        if (r.isEmpty() || l.isEmpty()) return false
+        for (i in 0 until maxOf(r.size, l.size)) {
+            val rv = r.getOrElse(i) { 0 }
+            val lv = l.getOrElse(i) { 0 }
+            if (rv != lv) return rv > lv
+        }
+        return false
     }
 
     private fun openExternal(uri: Uri) {

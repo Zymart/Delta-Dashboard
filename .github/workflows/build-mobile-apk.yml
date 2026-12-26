@@ -58,12 +58,12 @@ jobs:
       - name: Publish ReLife Mobile Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: mobile-v1.0.0
-          name: ReLife Mobile App (Main Phone)
+          tag_name: mobile-v1.1.0
+          name: ReLife Mobile App v1.1.0 (Main Phone)
           make_latest: true
           body: |
-            ### ReLife Mobile App (Main Phone)
-            - Fullscreen ReLife Store, Marketplace, Midman Chats, Giveaways, Referrals, and My Keys on your main phone — **no root required**.
-            - Supports QR code & vouch proof photo uploads, transcript downloads, pull-to-refresh, Discord login, and direct `/products?post=...` deep links.
-            - Always stays synced with the live ReLife website.
+            ### ReLife Mobile App v1.1.0 (Main Phone)
+            - Standalone Android app (no browser shortcut, no root required).
+            - **Real Android Status-Bar Notifications** in the background for Midman chats, vouch reminders, approved orders, tandem invites, and Cloud Phone Delta key alerts — tap a notification to open the exact chat or page directly.
+            - Built-in automatic update checker, QR & proof screenshot uploads, transcript downloads, Discord login, and `/products?post=...` deep links.
           files: ${{ runner.temp }}/ReLife-Mobile.apk
