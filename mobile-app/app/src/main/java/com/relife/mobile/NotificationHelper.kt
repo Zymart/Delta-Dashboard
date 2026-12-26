@@ -91,7 +91,8 @@ object NotificationHelper {
         for (i in 0 until notifications.length()) {
             val item = notifications.optJSONObject(i) ?: continue
             if (item.optBoolean("resolved", false)) continue
-            val id = item.optString("id").ifBlank { continue }
+            val id = item.optString("id")
+            if (id.isBlank()) continue
             val type = item.optString("type")
             val eventKey = "notif:$id"
             if (!seen.add(eventKey)) continue
@@ -118,7 +119,8 @@ object NotificationHelper {
         val deals = dealsJson?.optJSONArray("deals") ?: JSONArray()
         for (i in 0 until deals.length()) {
             val d = deals.optJSONObject(i) ?: continue
-            val dealId = d.optString("id").ifBlank { continue }
+            val dealId = d.optString("id")
+            if (dealId.isBlank()) continue
             val status = d.optString("status")
             val updatedAt = d.optString("updatedAt")
             val itemName = d.optString("name", "Transaction")
