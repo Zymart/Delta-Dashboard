@@ -116,6 +116,19 @@ export async function handleBotBridge(req, store) {
   const nowIso = new Date().toISOString();
 
   // 1) Outbox polling & acknowledgements (no user discordId required)
+  if (action === 'updateLiveRelay') {
+    const rawUrl = String(body.relayUrl || '').trim().replace(/\/+$/, '');
+    if (!/^(wss|https):\/\/[a-z0-9.-]+(?::\d+)?(?:\/[^\s]*)?$/i.test(rawUrl) || rawUrl.length > 160) {
+      return json({ ok: false, error: 'INVALID_RELAY_URL', message: 'Provide a valid wss:// or https:// relay URL.' }, 400);
+    }
+    const wssUrl = rawUrl.replace(/^https:\/\//i, 'wss://');
+    const cfg = await getGlobalConfig(store);
+    cfg.liveRelayUrl = wssUrl;
+    cfg.liveRelayUpdatedAt = nowIso;
+    await saveGlobalConfig(store, cfg);
+    return json({ ok: true, liveRelayUrl: wssUrl, updatedAt: nowIso });
+  }
+
   if (action === 'updateDiscordInvite') {
     const rawUrl = String(body.inviteUrl || '').trim();
     if (!/^https:\/\/(discord\.gg|discord\.com\/invite)\/[A-Za-z0-9-]+$/i.test(rawUrl)) {

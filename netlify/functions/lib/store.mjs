@@ -571,6 +571,11 @@ export async function getGlobalConfig(store) {
     storeOpen: stored.storeOpen !== false,
     registrationsOpen: stored.registrationsOpen !== false,
     supportDiscordUrl: stored.supportDiscordUrl || '',
+    discordInviteUrl: stored.discordInviteUrl || '',
+    discordServerName: stored.discordServerName || '',
+    discordInviteUpdatedAt: stored.discordInviteUpdatedAt || null,
+    liveRelayUrl: stored.liveRelayUrl || '',
+    liveRelayUpdatedAt: stored.liveRelayUpdatedAt || null,
     extraOwnerDiscordIds: Array.isArray(stored.extraOwnerDiscordIds) ? stored.extraOwnerDiscordIds : [],
     appKillSwitch: Boolean(stored.appKillSwitch),
     appKillMessage:

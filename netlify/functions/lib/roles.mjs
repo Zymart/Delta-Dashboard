@@ -259,6 +259,6 @@ export async function getStoreRole(store, storeId) {
   return map.get(storeId) || 'member';
 }
 
-export function publicConfig({ extraOwnerDiscordIds, ...config }) {
+export function publicConfig({ extraOwnerDiscordIds, liveRelayUrl, liveRelayUpdatedAt, ...config }) {
   return config;
 }

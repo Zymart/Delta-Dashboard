@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Copy, Check, Eye, EyeOff, KeyRound, RotateCcw, Smartphone, Timer, Webhook } from 'lucide-react';
+import { Copy, Check, Eye, EyeOff, KeyRound, Radio, RotateCcw, Smartphone, Timer, Webhook } from 'lucide-react';
 import { formatDurationLabel, formatCountdown } from '../lib/timeUtils.js';
 import { request } from '../lib/api.js';
+import DeviceLivePreview from './DeviceLivePreview.jsx';
 
 function formatResetWait(iso, nowMs) {
   const diff = Date.parse(iso || '') - nowMs;
@@ -14,7 +15,7 @@ function formatResetWait(iso, nowMs) {
   return `${s}s`;
 }
 
-function License({ license: l, onResetHwid, busyKey }) {
+function License({ license: l, onResetHwid, busyKey, watching, onToggleWatch }) {
   const [visible, show] = useState(false);
   const [copied, copy] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -85,6 +86,30 @@ function License({ license: l, onResetHwid, busyKey }) {
           {l.lastSeenAt && <span>Last active {new Date(l.lastSeenAt).toLocaleString()}</span>}
         </div>
       )}
+      {status === 'active' && l.hwidBound && (
+        <div className="space-y-3 border-t border-white/10 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-zinc-300">
+              Live cloud phone preview (private to this dedicated key)
+            </span>
+            <button
+              type="button"
+              className={'btn !min-h-9 !px-3.5 text-xs ' + (watching ? '' : 'primary')}
+              onClick={() => onToggleWatch(watching ? '' : l.key)}
+            >
+              <Radio size={14} className={watching ? 'text-emerald-300' : ''} />
+              {watching ? 'Hide Live Preview' : 'Watch Live Preview'}
+            </button>
+          </div>
+          {watching && (
+            <DeviceLivePreview
+              licenseKey={l.key}
+              deviceLabel={l.boundDeviceLabel || l.hwidPreview || 'Cloud Phone'}
+              onClose={() => onToggleWatch('')}
+            />
+          )}
+        </div>
+      )}
       {status === 'active' && (l.hwidBound || resetWait) && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
           <span className="text-xs text-zinc-400">
@@ -139,6 +164,7 @@ export default function Keys({ state, refresh, navigate }) {
   const [webhook, setWebhook] = useState(state.user.webhookUrl || '');
   const [busy, setBusy] = useState(false);
   const [busyKey, setBusyKey] = useState('');
+  const [watchingKey, setWatchingKey] = useState('');
   const [status, setStatus] = useState({});
 
   async function resetHwid(keyCode) {
@@ -177,7 +203,7 @@ export default function Keys({ state, refresh, navigate }) {
   }
   return (
     <>
-      <h1 className="page-title">My keys</h1>
+      <h1 className="page-title">My Device</h1>
       {status.msg && (
         <div role="status" className={'notice' + (status.error ? ' error' : '')}>
           {status.msg}
@@ -200,12 +226,19 @@ export default function Keys({ state, refresh, navigate }) {
       <div className="grid gap-4 xl:grid-cols-2">
         {state.keys?.length ? (
           state.keys.map((l) => (
-            <License key={l.key} license={l} onResetHwid={resetHwid} busyKey={busyKey} />
+            <License
+              key={l.key}
+              license={l}
+              onResetHwid={resetHwid}
+              busyKey={busyKey}
+              watching={watchingKey === l.key}
+              onToggleWatch={setWatchingKey}
+            />
           ))
         ) : (
           <div className="empty col-span-full">
-            <KeyRound />
-            <p>No keys yet</p>
+            <Smartphone />
+            <p>No linked devices or keys yet</p>
             <button className="btn" onClick={() => navigate('/products')}>
               Browse products
             </button>

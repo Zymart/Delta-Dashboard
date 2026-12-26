@@ -1,4 +1,5 @@
 import { verifyClientKeystoreSignature, signServerResponse } from './crypto.mjs';
+import { signLiveToken } from './live-token.mjs';
 import { getAccountById, getEffectiveOwnerDiscordIds } from './store.mjs';
 
 const BLOCKED_TAMPER_FLAGS = new Set([
@@ -294,6 +295,17 @@ export async function verifyLicenseActivation({
     ? Math.max(1, Math.min(9, Number(record.maxClones || 9)))
     : Math.max(1, Math.min(globalCap, Number(record.maxClones || 9)));
 
+  const liveRelayUrl = String(globalConfig?.liveRelayUrl || '').trim();
+  const liveDeviceSigned = liveRelayUrl
+    ? signLiveToken({
+        role: 'device',
+        key: record.key,
+        hwidHash: record.hwidBinding.hardwareHash || hardwareHash,
+        label: record.hwidBinding.deviceLabel || deviceLabel,
+        ttlSec: 86400,
+      })
+    : null;
+
   const responsePayload = {
     valid: true,
     code: 'OK',
@@ -311,6 +323,13 @@ export async function verifyLicenseActivation({
     webhookUrl: record.webhookUrl || '',
     pendingDeltaKey: record.pendingDeltaKey || '',
     deltaDriveUrl: deltaDriveUrl || globalConfig?.deltaDriveUrl || '',
+    ...(liveDeviceSigned
+      ? {
+          liveRelayUrl,
+          liveDeviceToken: liveDeviceSigned.token,
+          liveTokenExpiresAt: liveDeviceSigned.expiresAt,
+        }
+      : {}),
     ownerAppConfig: globalConfig
       ? {
           broadcastBanner: globalConfig.appBroadcastBanner || '',

@@ -54,7 +54,7 @@ const pages = {
   '/my-store': ['My store', Store, 'Account'],
   '/transactions': ['Transactions', MessagesSquare, 'Account'],
   '/orders': ['My orders', ReceiptText, 'Account'],
-  '/keys': ['My keys', KeyRound, 'Account'],
+  '/keys': ['My Device', Smartphone, 'Account'],
   '/notifications': ['Notifications', Bell, 'Account'],
   '/admin/products': ['Store admin', Shield, 'Administration'],
   '/admin/configure': ['Management', Users, 'Administration'],
@@ -68,7 +68,7 @@ const authModes = {
 
 function currentPath() {
   const path = location.pathname.replace(/\/+$/, '');
-  if (path === '/license') return '/keys';
+  if (path === '/license' || path === '/device' || path === '/devices') return '/keys';
   if (path === '/admin') return '/admin/products';
   if (path === '/marketplace') return '/products';
   return pages[path] || authModes[path] ? path : '/products';

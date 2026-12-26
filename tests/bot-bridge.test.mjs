@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleBotBridge, RELEASE_NOTES_CHANNEL_ID } from '../netlify/functions/bot-bridge.mjs';
 import { handleEvents } from '../netlify/functions/client-events.mjs';
+import { handleMe } from '../netlify/functions/me.mjs';
+import { signSession } from '../netlify/functions/lib/crypto.mjs';
+import { roomIdForKey } from '../netlify/functions/lib/live-token.mjs';
 import { assignStaff, setStaffPermissions } from '../netlify/functions/lib/roles.mjs';
-import { createMemoryStore, saveAccount } from '../netlify/functions/lib/store.mjs';
+import { attachKeyToUser, createMemoryStore, getSessionSecret, saveAccount } from '../netlify/functions/lib/store.mjs';
 
 const BOT_SECRET = 'test-relife-bot-secret-12345';
 const OWNER_ID = '111111111111111111';
@@ -193,4 +196,58 @@ test('Staff can approve orders & DM buyer, but only Owner can push updates to re
   const savedCfg = await store.getJson('meta/global_config');
   assert.equal(savedCfg.discordInviteUrl, 'https://discord.gg/ReLifeDaily99');
   assert.equal(savedCfg.discordServerName, 'ReLife Official');
+});
+
+test('Live device relay strictly isolates each device to its dedicated key owner only', async (t) => {
+  const { store, callBot } = await setupEnv(t);
+
+  // Bot publishes live relay URL (https:// automatically normalized to wss://)
+  const badRelay = await callBot({ action: 'updateLiveRelay', relayUrl: 'http://insecure.test' });
+  assert.equal(badRelay.status, 400);
+  const goodRelay = await callBot({
+    action: 'updateLiveRelay',
+    relayUrl: 'https://demo-relife-relay.trycloudflare.com',
+  });
+  assert.equal(goodRelay.status, 200);
+  assert.equal(goodRelay.data.liveRelayUrl, 'wss://demo-relife-relay.trycloudflare.com');
+
+  const keyA = 'RL-AAAA-BBBB-CCCC-1111';
+  await store.setJson(`keys/${keyA}`, {
+    key: keyA,
+    status: 'active',
+    tier: 'standard',
+    ownerAccountId: 'acc_buyer',
+    ownerDiscordId: BUYER_ID,
+    hwidBinding: { hardwareHash: 'hw_device_a', deviceLabel: 'UGPhone #1', boundAt: new Date().toISOString() },
+  });
+  await attachKeyToUser(store, { accountId: 'acc_buyer', discordId: BUYER_ID, key: keyA });
+
+  async function callMeAs(accountId, payload) {
+    const token = signSession({ accountId, tokenVersion: 1, exp: Date.now() + 60_000 }, getSessionSecret());
+    const res = await handleMe(
+      new Request('https://example.test/api/me', {
+        method: 'POST',
+        headers: { cookie: `delta_session=${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      }),
+      store,
+    );
+    return { status: res.status, data: await res.json() };
+  }
+
+  // Dedicated key owner (acc_buyer) CAN mint a watch token strictly scoped to sha256(keyA)
+  const ok = await callMeAs('acc_buyer', { action: 'getLiveWatchToken', key: keyA });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.ok, true);
+  assert.equal(ok.data.relayUrl, 'wss://demo-relife-relay.trycloudflare.com');
+  assert.ok(ok.data.token.startsWith('v1.'));
+  const decoded = JSON.parse(Buffer.from(ok.data.token.split('.')[1], 'base64url').toString('utf8'));
+  assert.equal(decoded.role, 'viewer');
+  assert.equal(decoded.room, roomIdForKey(keyA));
+
+  // Another user (acc_staff) AND even Owner (acc_owner) CANNOT watch acc_buyer's dedicated key!
+  const staffTry = await callMeAs('acc_staff', { action: 'getLiveWatchToken', key: keyA });
+  assert.equal(staffTry.status, 403);
+  const ownerTry = await callMeAs('acc_owner', { action: 'getLiveWatchToken', key: keyA });
+  assert.equal(ownerTry.status, 403);
 });
