@@ -11,17 +11,19 @@ function alertLabel(deal) {
   if (deal.actions.includes('claim')) return 'Midman requested by ' + deal.buyer;
   if (deal.actions.includes('vouch'))
     return 'Transaction complete. Leave your vouch' + (deal.midman ? 'es' : '') + '.';
-  if (deal.actions.includes('close')) return 'Feedback published. You can close this transaction.';
+  if (deal.actions.includes('close') && deal.status === 'vouched')
+    return 'Feedback published. You can close this transaction.';
   if (deal.role === 'owner') return '';
   switch (deal.status) {
     case 'waiting':
       return deal.role === 'seller' ? 'New buyer waiting for a midman' : '';
     case 'active':
+      if (deal.kind === 'store_order') return 'Private order chat';
       return deal.midman
         ? 'Private chat with ' + deal.midman
         : 'Direct transaction with ' + (deal.role === 'buyer' ? deal.seller : deal.buyer);
     case 'completed':
-      return 'Transaction completed. Waiting for buyer feedback.';
+      return 'Transaction completed. Waiting for feedback.';
     case 'vouched':
       return 'Feedback published. Waiting for closure.';
     case 'closed':
@@ -82,13 +84,22 @@ export function useDeals(identity, path, selectedId) {
   }, [activeId, identity, deals]);
   const alerts = [];
   for (const deal of deals || []) {
-    const label = alertLabel(deal);
-    if (!label || deal.id === activeId) continue;
-    if (!deal.actions.some((a) => ['claim', 'vouch', 'close'].includes(a))) {
-      try {
-        if (localStorage.getItem(seenKey(identity, deal)) === deal.updatedAt) continue;
-      } catch {}
-    }
+    if (deal.id === activeId) continue;
+    let seen = '';
+    try {
+      seen = localStorage.getItem(seenKey(identity, deal)) || '';
+    } catch {}
+    const needsAction =
+      deal.actions.includes('claim') || deal.actions.includes('vouch') ||
+      (deal.status === 'vouched' && deal.actions.includes('close'));
+    if (!needsAction && seen === deal.updatedAt) continue;
+    let personal = '';
+    if (deal.attention?.at > seen)
+      personal = deal.attention.type === 'mention'
+        ? 'You were mentioned in chat.'
+        : 'Someone replied to your message.';
+    const label = personal && needsAction ? personal + ' ' + alertLabel(deal) : personal || alertLabel(deal);
+    if (!label) continue;
     alerts.push({ ...deal, label });
   }
   return { deals, alerts, refresh, dealError };
@@ -143,7 +154,7 @@ export function DealAlerts({ alerts, openDeal, refresh }) {
               <button className="btn" onClick={() => openDeal(d.id)}>
                 {d.actions.includes('vouch')
                   ? 'Vouch'
-                  : d.actions.includes('close')
+                  : d.status === 'vouched' && d.actions.includes('close')
                     ? 'Review & close'
                     : 'Open'}
               </button>

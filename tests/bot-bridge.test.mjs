@@ -17,11 +17,15 @@ async function setupEnv(t) {
   process.env.BOT_BRIDGE_SECRET = BOT_SECRET;
   t.mock.method(globalThis, 'fetch', async (url) => {
     const s = String(url);
-    if (s.includes('pubspec.yaml')) {
-      return new Response('name: delta_cloner\nversion: 1.0.153+154\n', { status: 200 });
-    }
-    if (s.includes('RELEASE_NOTES.md')) {
-      return new Response('## ReLife Update — v1.0.153\n- Auto release notes test!', { status: 200 });
+    if (s === 'https://api.github.com/repos/Zymart/Rejoiner-App/releases/tags/latest') {
+      return Response.json({
+        name: 'ReLife v1.0.153', tag_name: 'latest', draft: false, prerelease: false,
+        body: '## ReLife Update — v1.0.153\n- Auto release notes test!',
+        assets: [{
+          state: 'uploaded', size: 42000, name: 'DeltaCloner.apk',
+          browser_download_url: 'https://github.com/Zymart/Rejoiner-App/releases/download/latest/DeltaCloner.apk',
+        }],
+      });
     }
     return new Response(null, { status: 404 });
   });

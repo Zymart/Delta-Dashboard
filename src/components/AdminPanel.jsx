@@ -26,7 +26,7 @@ export default function AdminPanel({ isOwner, isStaff = false, permissions = [] 
     setBusy(true);
     try {
       const next = await request(force ? 'admin?refresh=1' : 'admin', null, signal);
-      setData(next);
+      setData({ ...next, refreshRelease: force && selected === 'updates' });
     } catch (err) {
       if (!signal?.aborted) setError(err.message);
     } finally {
@@ -141,7 +141,16 @@ export default function AdminPanel({ isOwner, isStaff = false, permissions = [] 
           {current === 'settings' && (
             <SiteSettings key={JSON.stringify(data.config)} data={data} post={post} />
           )}
-          {current === 'updates' && <AppUpdates key={JSON.stringify(data.config)} data={data} post={post} />}
+          {current === 'updates' && (
+            <AppUpdates
+              key={JSON.stringify(data.config, [
+                'latestAppVersion', 'updateNotes', 'clonerApkUrl', 'updateEpoch',
+                'minAppVersion', 'forceUpdate', 'deltaDriveUrl',
+              ])}
+              data={data}
+              post={post}
+            />
+          )}
         </fieldset>
       )}
     </div>

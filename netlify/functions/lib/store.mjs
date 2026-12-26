@@ -1,6 +1,7 @@
 import { getStore } from '@netlify/blobs';
 import { isDeepStrictEqual } from 'node:util';
 import { generateLicenseKey, randomCode } from './crypto.mjs';
+import { apkUrl } from './releases.mjs';
 
 const STORE_NAME = 'delta-cloner-licenses';
 
@@ -450,56 +451,6 @@ export async function appendKeyToIndex(store, key) {
   }
 }
 
-let _ghVerCache = { value: '', fetchedAt: 0 };
-let _ghNotesCache = { value: '', fetchedAt: 0 };
-
-export async function fetchGithubLatestAppVersion(force = false) {
-  const now = Date.now();
-  if (!force && _ghVerCache.value && now - _ghVerCache.fetchedAt < 20_000) {
-    return _ghVerCache.value;
-  }
-  try {
-    const res = await fetch(
-      `https://raw.githubusercontent.com/Zymart/Rejoiner-App/main/pubspec.yaml?t=${now}`,
-      { headers: { 'user-agent': 'ReLife-Dashboard', 'cache-control': 'no-cache' } }
-    );
-    if (res.ok) {
-      const txt = await res.text();
-      const m = txt.match(/^version:\s*([0-9]+\.[0-9]+\.[0-9]+)/m);
-      if (m && m[1]) {
-        _ghVerCache = { value: m[1].trim(), fetchedAt: now };
-        return _ghVerCache.value;
-      }
-    }
-  } catch {
-    // ignore transient network errors
-  }
-  return _ghVerCache.value || '';
-}
-
-export async function fetchGithubLatestReleaseNotes(force = false) {
-  const now = Date.now();
-  if (!force && _ghNotesCache.value && now - _ghNotesCache.fetchedAt < 20_000) {
-    return _ghNotesCache.value;
-  }
-  try {
-    const res = await fetch(
-      `https://raw.githubusercontent.com/Zymart/Rejoiner-App/main/RELEASE_NOTES.md?t=${now}`,
-      { headers: { 'user-agent': 'ReLife-Dashboard', 'cache-control': 'no-cache' } }
-    );
-    if (res.ok) {
-      const txt = (await res.text()).replace(/\r\n/g, '\n').trim();
-      if (txt) {
-        _ghNotesCache = { value: txt.slice(0, 3800), fetchedAt: now };
-        return _ghNotesCache.value;
-      }
-    }
-  } catch {
-    // ignore transient network errors
-  }
-  return _ghNotesCache.value || '';
-}
-
 const BOT_OUTBOX_PREFIX = 'bot/outbox/';
 
 export async function enqueueBotEvent(store, event) {
@@ -554,10 +505,7 @@ export async function getGlobalConfig(store) {
   const stored = (await store.getJson('meta/global_config')) || {};
   return {
     deltaDriveUrl: stored.deltaDriveUrl ?? (process.env.DEFAULT_DELTA_DRIVE_URL || ''),
-    clonerApkUrl:
-      stored.clonerApkUrl ||
-      process.env.CLONER_APK_DOWNLOAD_URL ||
-      'https://github.com/Zymart/Rejoiner-App/releases/download/latest/DeltaCloner.apk',
+    clonerApkUrl: stored.clonerApkUrl || process.env.CLONER_APK_DOWNLOAD_URL || apkUrl,
     announcement: stored.announcement || '',
     latestAppVersion: stored.latestAppVersion || '',
     minAppVersion: stored.minAppVersion || '',

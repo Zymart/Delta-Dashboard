@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowDown,
+  AtSign,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -13,6 +15,7 @@ import {
   MessagesSquare,
   Paperclip,
   RefreshCw,
+  Reply,
   Search,
   Send,
   ShieldCheck,
@@ -603,8 +606,109 @@ function MessageAttachment({ attachment }) {
   );
 }
 
+function excerpt(message) {
+  return message.text?.replace(/\s+/g, ' ').slice(0, 140) || message.attachment?.name || 'Attachment';
+}
+
+function MessageText({ message }) {
+  if (!message.mentions?.length) return <p>{message.text}</p>;
+  const parts = [];
+  let offset = 0;
+  for (const { start, end, mine } of message.mentions) {
+    parts.push(message.text.slice(offset, start));
+    parts.push(<mark key={start} className={mine ? 'for-me' : ''}>{message.text.slice(start, end)}</mark>);
+    offset = end;
+  }
+  return <p>{parts}{message.text.slice(offset)}</p>;
+}
+
+// Keep the message list and attachment viewers stable while someone types.
+const MessageThread = memo(function MessageThread({ messages, canMessage, onReply, jumpTo }) {
+  const byId = new Map(messages.map((m) => [m.id, m]));
+  return messages.map((m, idx) => {
+    const prev = idx > 0 ? messages[idx - 1] : null;
+    const curMs = Date.parse(m.createdAt) || 0;
+    const prevMs = prev ? Date.parse(prev.createdAt) || 0 : 0;
+    // Rolling 3-minute window: any new message within 3 min of the previous extends the window another 3 min.
+    const showTimeDivider = !prev || curMs - prevMs > 3 * 60_000;
+    const sameSender = Boolean(
+      prev &&
+        !showTimeDivider &&
+        prev.mine === m.mine &&
+        (prev.profileId ? prev.profileId === m.profileId : prev.name === m.name && prev.role === m.role),
+    );
+    const stamp = when.format(new Date(m.createdAt));
+    const quoted = byId.get(m.replyTo);
+    return (
+      <div key={m.id} className={sameSender ? 'deal-msg-wrap grouped' : 'deal-msg-wrap'}>
+        {showTimeDivider && (
+          <div className="deal-time-divider">
+            <time dateTime={m.createdAt}>{stamp}</time>
+          </div>
+        )}
+        <article
+          className={'deal-message' + (m.mine ? ' own' : '') + (sameSender ? ' grouped' : '')}
+          title={stamp}
+          id={'deal-msg-' + m.id}
+          tabIndex={-1}
+          aria-label={m.mine ? 'Your message' : 'Message from ' + m.name}
+        >
+          {!m.mine && !sameSender && (
+            <div className="deal-author">
+              {m.profileId ? (
+                <ProfileTrigger profileId={m.profileId} name={m.name} title={`${m.name}'s background`}>
+                  <ProfileAvatar src={m.avatar} name={m.name} size="sm" />
+                  <strong>{m.name}</strong>
+                </ProfileTrigger>
+              ) : (
+                <span className="inline-flex items-center gap-1.5">
+                  <ProfileAvatar src={m.avatar} name={m.name} size="sm" />
+                  <strong>{m.name}</strong>
+                </span>
+              )}
+              <span className="capitalize">{m.role}</span>
+            </div>
+          )}
+          <div className="deal-line">
+            <div className="deal-content">
+              {quoted && (
+                <button
+                  type="button"
+                  className="deal-quote"
+                  onClick={() => jumpTo(quoted.id)}
+                  aria-label={'Go to message by ' + quoted.name}
+                >
+                  <strong>{quoted.mine ? 'You' : quoted.name}</strong>
+                  <span>{excerpt(quoted)}</span>
+                </button>
+              )}
+              {m.text && <MessageText message={m} />}
+              {m.attachment && <MessageAttachment attachment={m.attachment} />}
+            </div>
+            {canMessage && (
+              <button
+                type="button"
+                className="icon-btn deal-reply"
+                aria-label={'Reply to ' + (m.mine ? 'yourself' : m.name)}
+                title="Reply"
+                onClick={() => onReply(m.id)}
+              >
+                <Reply size={16} />
+              </button>
+            )}
+          </div>
+        </article>
+      </div>
+    );
+  });
+});
+
 function Conversation({ deal, busy, submit }) {
   const [draft, setDraft] = useState('');
+  const [replyId, setReplyId] = useState('');
+  const [mention, setMention] = useState(null);
+  const [selected, setSelected] = useState(0);
+  const [scrolledUp, setScrolledUp] = useState(false);
   const [attachment, setAttachment] = useState(null);
   const [attachError, setAttachError] = useState('');
   const [readingFile, setReadingFile] = useState(false);
@@ -615,6 +719,106 @@ function Conversation({ deal, busy, submit }) {
   const messages = deal.messages || [];
   const last = messages.at(-1);
   const canMessage = deal.actions.includes('message');
+  const reply = replyId ? messages.find((message) => message.id === replyId) : null;
+  const targets = deal.mentionTargets || [];
+  const suggestions = mention
+    ? targets.filter((person) =>
+        [person.name, person.handle, person.role].some((label) => label.toLowerCase().includes(mention.query)),
+      )
+    : [];
+  const index = selected % (suggestions.length || 1);
+
+  const startReply = useCallback((id) => {
+    setReplyId(id);
+    setMention(null);
+    input.current?.focus();
+  }, []);
+
+  const jumpTo = useCallback((id) => {
+    const box = log.current;
+    const target = document.getElementById('deal-msg-' + id);
+    if (!target || !box.contains(target)) return;
+    box.scrollTop += target.getBoundingClientRect().top - box.getBoundingClientRect().top
+      - (box.clientHeight - target.offsetHeight) / 2;
+    target.focus({ preventScroll: true });
+  }, []);
+
+  function updateMention(editor) {
+    const { value, selectionStart: caret, selectionEnd } = editor;
+    const match = value.slice(0, caret).match(/(?:^|[\s(,;:!?])@([\p{L}\p{N}_.-]*)$/u);
+    if (!match || caret !== selectionEnd) {
+      setMention(null);
+      return;
+    }
+    const start = caret - match[1].length - 1;
+    const suffix = value.slice(caret).match(/^[\p{L}\p{N}_.-]*/u)[0];
+    const end = caret + suffix.length;
+    const query = match[1].toLowerCase();
+    if (mention?.start === start && mention.end === end && mention.query === query) return;
+    setMention({ start, end, query });
+    setSelected(0);
+  }
+
+  function openMentions() {
+    const editor = input.current;
+    editor.focus();
+    if (suggestions.length) {
+      setMention(null);
+      return;
+    }
+    setMention({ start: editor.selectionStart, end: editor.selectionEnd, query: '' });
+    setSelected(0);
+  }
+
+  function selectMention(person) {
+    const { start, end } = mention;
+    const leading = start && !/[\s(,;:!?]/.test(draft[start - 1]) ? ' ' : '';
+    const trailing = /^\s/.test(draft.slice(end)) ? '' : ' ';
+    const text = leading + '@' + person.handle + trailing;
+    const next = draft.slice(0, start) + text + draft.slice(end);
+    if (next.length > 1000) {
+      setAttachError('Shorten the message to add a mention.');
+      setMention(null);
+      return;
+    }
+    setDraft(next);
+    setSelected(0);
+    setMention(null);
+    const editor = input.current;
+    editor.focus();
+    requestAnimationFrame(() => {
+      if (editor === input.current && editor.value === next) {
+        editor.setSelectionRange(start + text.length, start + text.length);
+      }
+    });
+  }
+
+  function handleKeyDown(e) {
+    if (e.nativeEvent.isComposing) return;
+    if (suggestions.length && !e.shiftKey) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const next = (index + (e.key === 'ArrowDown' ? 1 : -1) + suggestions.length) % suggestions.length;
+        setSelected(next);
+        document.getElementById('chat-target-' + next)?.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMention(null);
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        selectMention(suggestions[index]);
+        return;
+      }
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      e.currentTarget.form.requestSubmit();
+    }
+  }
 
   useEffect(() => {
     if (log.current && (atBottom.current || last?.mine)) {
@@ -689,16 +893,19 @@ function Conversation({ deal, busy, submit }) {
     const text = draft.trim();
     if ((!text && !attachment) || busy || readingFile) return;
     const command = text.toLowerCase().slice(1);
-    if (!attachment && text.startsWith('/') && actions[command] && deal.actions.includes(command)) {
+    if (!reply && !attachment && text.startsWith('/') && actions[command] && deal.actions.includes(command)) {
       submit(command);
       setDraft('');
     } else if (
       await submit('message', {
         text,
+        ...(reply ? { replyTo: reply.id } : {}),
         ...(attachment ? { attachment: { name: attachment.name, dataUrl: attachment.dataUrl } } : {}),
       })
     ) {
       setDraft((prev) => (prev === draft ? '' : prev));
+      setReplyId((prev) => (prev === replyId ? '' : prev));
+      setMention(null);
       setAttachment(null);
       setAttachError('');
       input.current?.focus();
@@ -710,7 +917,18 @@ function Conversation({ deal, busy, submit }) {
       <h2>
         <LockKeyhole size={15} />
         Private chat
-        <span className="muted ml-auto text-xs font-normal">Hover or tap a name to view profile</span>
+        {canMessage && targets.length > 0 && (
+          <button
+            type="button"
+            className="deal-mention-trigger"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={openMentions}
+            aria-expanded={!!suggestions.length}
+            aria-haspopup="listbox"
+          >
+            <AtSign size={15} /> Mention
+          </button>
+        )}
       </h2>
       <div
         className="deal-log"
@@ -720,55 +938,11 @@ function Conversation({ deal, busy, submit }) {
         onScroll={(e) => {
           const box = e.currentTarget;
           atBottom.current = box.scrollHeight - box.scrollTop - box.clientHeight < 50;
+          setScrolledUp(!atBottom.current);
         }}
       >
         {messages.length ? (
-          messages.map((m, idx) => {
-            const prev = idx > 0 ? messages[idx - 1] : null;
-            const curMs = Date.parse(m.createdAt) || 0;
-            const prevMs = prev ? Date.parse(prev.createdAt) || 0 : 0;
-            // Rolling 3-minute window: any new message within 3 min of the previous extends the window another 3 min.
-            const showTimeDivider = !prev || curMs - prevMs > 3 * 60_000;
-            const sameSender = Boolean(
-              prev &&
-                !showTimeDivider &&
-                prev.mine === m.mine &&
-                (prev.profileId ? prev.profileId === m.profileId : prev.name === m.name && prev.role === m.role),
-            );
-            const stamp = when.format(new Date(m.createdAt));
-            return (
-              <div key={m.id} className={sameSender ? 'deal-msg-wrap grouped' : 'deal-msg-wrap'}>
-                {showTimeDivider && (
-                  <div className="deal-time-divider">
-                    <time dateTime={m.createdAt}>{stamp}</time>
-                  </div>
-                )}
-                <article
-                  className={'deal-message' + (m.mine ? ' own' : '') + (sameSender ? ' grouped' : '')}
-                  title={stamp}
-                >
-                  {!m.mine && !sameSender && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {m.profileId ? (
-                        <ProfileTrigger profileId={m.profileId} name={m.name} title={`${m.name}'s background`}>
-                          <ProfileAvatar src={m.avatar} name={m.name} size="sm" />
-                          <strong>{m.name}</strong>
-                        </ProfileTrigger>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5">
-                          <ProfileAvatar src={m.avatar} name={m.name} size="sm" />
-                          <strong>{m.name}</strong>
-                        </span>
-                      )}
-                      <span className="capitalize">{m.role}</span>
-                    </div>
-                  )}
-                  {m.text && <p>{m.text}</p>}
-                  {m.attachment && <MessageAttachment attachment={m.attachment} />}
-                </article>
-              </div>
-            );
-          })
+          <MessageThread messages={messages} canMessage={canMessage} onReply={startReply} jumpTo={jumpTo} />
         ) : (
           <div className="deal-no-messages">
             <MessagesSquare size={24} />
@@ -776,6 +950,13 @@ function Conversation({ deal, busy, submit }) {
           </div>
         )}
       </div>
+      {scrolledUp && (
+        <div className="deal-jump">
+          <button type="button" onClick={() => { log.current.scrollTop = log.current.scrollHeight; }}>
+            <ArrowDown size={14} /> Latest
+          </button>
+        </div>
+      )}
       {attachError && (
         <p role="alert" className="error px-4 pt-2 text-xs">
           {attachError}
@@ -800,8 +981,41 @@ function Conversation({ deal, busy, submit }) {
           </button>
         </div>
       )}
+      {canMessage && reply && (
+        <div className="deal-reply-preview">
+          <Reply size={16} />
+          <div>
+            <strong>Replying to {reply.mine ? 'yourself' : reply.name}</strong>
+            <span>{excerpt(reply)}</span>
+          </div>
+          <button type="button" className="icon-btn" aria-label="Cancel reply" onClick={() => setReplyId('')}>
+            <X size={16} />
+          </button>
+        </div>
+      )}
       {canMessage && (
         <form className="deal-composer" onSubmit={handleSubmit}>
+          {!!suggestions.length && (
+            <div className="deal-targets" id="chat-targets" role="listbox" aria-label="Mention in this chat">
+              {suggestions.map((person, i) => (
+                <button
+                  type="button"
+                  key={person.handle}
+                  role="option"
+                  id={'chat-target-' + i}
+                  aria-selected={index === i}
+                  tabIndex={-1}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => selectMention(person)}
+                >
+                  <ProfileAvatar src={person.avatar} name={person.name} />
+                  <strong>{person.name}</strong>
+                  <span>@{person.handle}</span>
+                  {person.role !== person.handle && <small>{person.role}</small>}
+                </button>
+              ))}
+            </div>
+          )}
           <input
             ref={filePicker}
             type="file"
@@ -823,18 +1037,23 @@ function Conversation({ deal, busy, submit }) {
             ref={input}
             className="field"
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              updateMention(e.target);
+            }}
+            onSelect={(e) => updateMention(e.target)}
+            onBlur={(e) => {
+              if (!e.relatedTarget?.closest('.deal-targets')) setMention(null);
+            }}
             aria-label="Message"
+            aria-autocomplete="list"
+            aria-controls={suggestions.length ? 'chat-targets' : undefined}
+            aria-activedescendant={suggestions.length ? 'chat-target-' + index : undefined}
             enterKeyHint="send"
             rows={1}
-            placeholder={readingFile ? 'Preparing attachment…' : 'Write a message or attach a file'}
+            placeholder={readingFile ? 'Preparing attachment…' : 'Message or @mention'}
             maxLength={1000}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                e.currentTarget.form.requestSubmit();
-              }
-            }}
+            onKeyDown={handleKeyDown}
           />
           <button
             className="btn primary"
@@ -1065,14 +1284,14 @@ function Transaction({ id, onSelect, refresh }) {
                 </div>
                 <Participants deal={deal} />
                 {!ended && deal.status !== 'vouched' && <Payment payment={deal.payment} />}
+                {deal.status === 'active' && deal.kind !== 'store_order' && (deal.role === 'buyer' || (deal.role === 'seller' && deal.mediated)) && (
+                  <p className="mt-4 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-zinc-300">
+                    {deal.mediated
+                      ? `Vouches unlock after ${deal.midman} confirms the transaction is complete.`
+                      : 'Vouches unlock after the seller confirms the transaction is complete.'}
+                  </p>
+                )}
               </div>
-              {deal.status === 'active' && deal.kind !== 'store_order' && (deal.role === 'buyer' || (deal.role === 'seller' && deal.mediated)) && (
-                <p className="mt-4 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-zinc-300">
-                  {deal.mediated
-                    ? `In progress with midman ${deal.midman}. Vouches unlock only after the midman clicks Done Transaction.`
-                    : 'In progress. Vouches unlock after the seller clicks Done Transaction.'}
-                </p>
-              )}
               {deal.status === 'completed' && deal.doneConfirmed && (
                 <div className="mt-4 space-y-2 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">
                   <p className="flex items-center gap-1.5 font-semibold text-emerald-300">

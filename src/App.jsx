@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Bell,
@@ -23,8 +23,6 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import AdminPanel from './components/AdminPanel.jsx';
-import OwnerProductsPanel from './components/OwnerProductsPanel.jsx';
 import ProductsView from './components/ProductsView.jsx';
 import OrdersPanel from './components/OrdersPanel.jsx';
 import NotificationsPanel from './components/NotificationsPanel.jsx';
@@ -43,6 +41,21 @@ import { request } from './lib/api.js';
 import { Brand, FestiveBanner, useHoliday } from './components/Holiday.jsx';
 import './mobile.css';
 import './motion.css';
+
+// Customers opening a chat or the store don't need to download the admin editors.
+function loadAdminPage(load) {
+  return lazy(() => load().catch(() => ({
+    default: () => (
+      <div className="empty" role="alert">
+        Couldn’t load this page.
+        <button className="btn" onClick={() => window.location.reload()}>Reload</button>
+      </div>
+    ),
+  })));
+}
+
+const AdminPanel = loadAdminPage(() => import('./components/AdminPanel.jsx'));
+const OwnerProductsPanel = loadAdminPage(() => import('./components/OwnerProductsPanel.jsx'));
 
 const pages = {
   '/products': ['Store & Market', ShoppingBag, 'Explore'],
@@ -474,7 +487,7 @@ export default function App() {
         );
       case '/admin/products':
         return (
-          <>
+          <Suspense fallback={<div className="empty" role="status">Loading products…</div>}>
             <h1 className="page-title">{title}</h1>
             <OwnerProductsPanel
               isOwner={isOwner}
@@ -482,14 +495,14 @@ export default function App() {
               onProductsChanged={setProducts}
               onOpenChat={openDeal}
             />
-          </>
+          </Suspense>
         );
       case '/admin/configure':
         return (
-          <>
+          <Suspense fallback={<div className="empty" role="status">Loading settings…</div>}>
             <h1 className="page-title">{title}</h1>
             <AdminPanel isOwner={isOwner} isStaff={isStaff} permissions={permissions} />
-          </>
+          </Suspense>
         );
       default:
         return (

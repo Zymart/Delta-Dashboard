@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Rocket, Trash2 } from 'lucide-react';
 import {
   Field,
@@ -179,24 +179,27 @@ export function SiteSettings({ data, post }) {
 
 export function AppUpdates({ data, post }) {
   const c = data.config || {};
-  const github = data.githubLatestVersion || '';
-  const githubNotes = data.githubLatestNotes || '';
-  const [version, setVersion] = useState(
-    data.hasNewerGithubVersion ? github : c.latestAppVersion || github || '',
-  );
-  const [notes, setNotes] = useState(
-    (data.hasNewerGithubVersion && githubNotes) ? githubNotes : c.updateNotes || githubNotes || '',
-  );
+  const github = data.githubLatestVersion;
+  const published = {
+    version: github,
+    notes: data.githubLatestNotes,
+    url: data.githubApkUrl,
+  };
+  const saved = {
+    version: c.latestAppVersion || '',
+    notes: c.updateNotes || (c.latestAppVersion === github && data.githubLatestNotes) || '',
+    url: c.clonerApkUrl || '',
+  };
+  // Refresh the three fields together. A manual edit belongs to its version
+  // until the owner explicitly chooses to replace it with the GitHub release.
+  const [edits, setEdits] = useState(null);
+  const [usePublished, setUsePublished] = useState(false);
+  const showPublished = data.canLoadGithubRelease &&
+    (data.hasNewerGithubVersion || data.refreshRelease || usePublished);
+  const release = edits || (showPublished ? published : saved);
+  const { version, notes, url } = release;
+  const matchesPublished = version === github && notes === published.notes && url === published.url;
   const devices = data.keys.filter((k) => k.hwidBound && k.telemetry);
-
-  useEffect(() => {
-    if (data.hasNewerGithubVersion && github) {
-      setVersion(github);
-      if (githubNotes) setNotes(githubNotes);
-    } else if (!notes && githubNotes) {
-      setNotes(githubNotes);
-    }
-  }, [github, githubNotes, data.hasNewerGithubVersion]);
 
   function save(e) {
     e.preventDefault();
@@ -210,7 +213,6 @@ export function AppUpdates({ data, post }) {
         latestAppVersion: version.trim(),
         updateNotes: notes.trim(),
         forceUpdate: fields.has('forceUpdate'),
-        announcement: c.announcement || '',
       },
       push ? 'Update sent to devices & Discord!' : 'Release saved.',
     );
@@ -220,17 +222,26 @@ export function AppUpdates({ data, post }) {
     <div className="grid items-start gap-4 xl:grid-cols-3">
       <form onSubmit={save} className={card + ' xl:col-span-2'}>
         <div className={toolbar}>
-          <h3 className={heading}>ReLife release</h3>
+          <h3 className={heading}>ReLife Rejoiner</h3>
           <span className={muted}>
             Live {c.latestAppVersion || '—'} · Update #{c.updateEpoch || 0}
           </span>
         </div>
+        <p role="status" className={muted}>
+          {!github
+            ? 'Could not verify the published GitHub APK. Refresh to try again.'
+            : !data.canLoadGithubRelease
+              ? `GitHub v${github} is older than the saved version. The saved release is unchanged.`
+              : matchesPublished
+                ? `GitHub v${github} · APK and release notes loaded.`
+                : `GitHub v${github} is available. Your current settings are shown below.`}
+        </p>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field
             label="Version"
             name="latestAppVersion"
             value={version}
-            onChange={(e) => setVersion(e.target.value)}
+            onChange={(e) => setEdits({ ...release, version: e.target.value })}
           />
           <Field
             label="Minimum version"
@@ -239,32 +250,38 @@ export function AppUpdates({ data, post }) {
             defaultValue={c.minAppVersion}
           />
         </div>
-        {(github && (version !== github || (githubNotes && notes.trim() !== githubNotes.trim()))) && (
+        {data.canLoadGithubRelease && !matchesPublished && (
           <button
             className={secondary}
             type="button"
             onClick={() => {
-              setVersion(github);
-              if (githubNotes) setNotes(githubNotes);
+              setEdits(null);
+              setUsePublished(true);
             }}
           >
-            Load GitHub v{github} + Release Notes
+            Load GitHub v{github} and release notes
           </button>
         )}
-        <Field label="APK download URL" type="url" name="clonerApkUrl" defaultValue={c.clonerApkUrl} />
+        <Field
+          label="APK download URL"
+          type="url"
+          name="clonerApkUrl"
+          value={url}
+          onChange={(e) => setEdits({ ...release, url: e.target.value })}
+        />
         <Field
           label="Delta Drive folder URL"
           type="url"
           name="deltaDriveUrl"
           defaultValue={c.deltaDriveUrl}
         />
-        <Field label="Release notes (auto-detected from GitHub RELEASE_NOTES.md)">
+        <Field label="Release notes">
           <textarea
             className={field}
             name="updateNotes"
             rows={6}
             value={notes}
-            onChange={(e) => setNotes(e.target.value)}
+            onChange={(e) => setEdits({ ...release, notes: e.target.value })}
           />
         </Field>
         <Toggle name="forceUpdate" label="Require update" defaultChecked={c.forceUpdate} />

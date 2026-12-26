@@ -1,24 +1,15 @@
-import {
-  fetchGithubLatestAppVersion,
-  fetchGithubLatestReleaseNotes,
-  getGlobalConfig,
-  getLicenseStore,
-} from './lib/store.mjs';
+import { getGlobalConfig, getLicenseStore } from './lib/store.mjs';
+import { fetchGithubRelease, liveRelease } from './lib/releases.mjs';
 import { json } from './lib/http.mjs';
 import { publicConfig } from './lib/roles.mjs';
 
 export default async () => {
   const store = getLicenseStore();
-  const [config, githubLatestVersion, githubLatestNotes] = await Promise.all([
-    getGlobalConfig(store),
-    fetchGithubLatestAppVersion(),
-    fetchGithubLatestReleaseNotes(),
-  ]);
+  const [config, github] = await Promise.all([getGlobalConfig(store), fetchGithubRelease()]);
   return json({
     ...publicConfig(config),
-    githubLatestVersion,
-    githubLatestNotes,
-    latestAppVersion: config.latestAppVersion || githubLatestVersion,
-    updateNotes: config.updateNotes || githubLatestNotes,
+    githubLatestVersion: github?.version || '',
+    githubLatestNotes: github?.notes || '',
+    ...liveRelease(config, github),
   });
 };

@@ -2,8 +2,6 @@ import { generateLicenseKey, safeEqualHex, sha256Hex } from './lib/crypto.mjs';
 import {
   appendKeyToIndex,
   enqueueBotEvent,
-  fetchGithubLatestAppVersion,
-  fetchGithubLatestReleaseNotes,
   getAccountByDiscordId,
   getAccountById,
   getAllAccounts,
@@ -16,6 +14,7 @@ import {
   saveGlobalConfig,
 } from './lib/store.mjs';
 import { applyKeyTimeChange, sanitizeKeyForClient } from './lib/license-core.mjs';
+import { compareVersions, fetchGithubRelease, releaseError, releaseForPush } from './lib/releases.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
 import { storeIdFor } from './lib/identity.mjs';
 import {
@@ -38,18 +37,6 @@ import {
   staffPermissions,
   supportPermissions,
 } from './lib/roles.mjs';
-
-function compareSemver(a, b) {
-  const pa = String(a || '').match(/\d+/g)?.map(Number) || [];
-  const pb = String(b || '').match(/\d+/g)?.map(Number) || [];
-  const len = Math.max(pa.length, pb.length);
-  for (let i = 0; i < len; i++) {
-    const x = pa[i] || 0;
-    const y = pb[i] || 0;
-    if (x !== y) return x - y;
-  }
-  return 0;
-}
 
 async function resolveAdminAuth(req, store) {
   const session = await resolveVerifiedSession(req, store);
@@ -127,8 +114,7 @@ export async function handleAdmin(req, store) {
     const [
       records,
       config,
-      githubLatestVersion,
-      githubLatestNotes,
+      github,
       accounts,
       orders,
       staff,
@@ -139,8 +125,7 @@ export async function handleAdmin(req, store) {
     ] = await Promise.all([
       canViewKeys ? getAllKeyRecords(store) : [],
       getGlobalConfig(store),
-      auth.isOwner ? fetchGithubLatestAppVersion(forceRefresh) : '',
-      auth.isOwner ? fetchGithubLatestReleaseNotes(forceRefresh) : '',
+      auth.isOwner ? fetchGithubRelease(forceRefresh) : null,
       canViewMembers ? getAllAccounts(store) : [],
       canViewOrders ? getAllOrders(store) : [],
       canViewMembers ? store.listJson('staff/') : [],
@@ -162,10 +147,8 @@ export async function handleAdmin(req, store) {
             : 'member';
       return sanitizeAccount(acc, role, sellers.has(storeIdFor({ accountId: acc.id })));
     });
-    const hasNewerGithubVersion = Boolean(
-      githubLatestVersion &&
-        (!config.latestAppVersion || compareSemver(githubLatestVersion, config.latestAppVersion) > 0)
-    );
+    const githubOrder = github && config.latestAppVersion
+      ? compareVersions(github.version, config.latestAppVersion) : 1;
     const sanitized = records
       .filter((rec) => auth.isOwner || canManageKey(rec, owners))
       .map((rec) => sanitizeAdminKey(rec, auth));
@@ -188,9 +171,11 @@ export async function handleAdmin(req, store) {
       config: auth.isOwner ? config : {},
       stats,
       rootOwnerIds: auth.isOwner ? Array.from(getOwnerDiscordIds()) : [],
-      githubLatestVersion,
-      githubLatestNotes,
-      hasNewerGithubVersion,
+      githubLatestVersion: github?.version || '',
+      githubLatestNotes: github?.notes || '',
+      githubApkUrl: github?.url || '',
+      hasNewerGithubVersion: Boolean(github && githubOrder > 0),
+      canLoadGithubRelease: Boolean(github && githubOrder >= 0),
     });
   }
 
@@ -490,27 +475,28 @@ export async function handleAdmin(req, store) {
     }
 
     if (action === 'updateConfig' || action === 'pushUpdateAll') {
-      let requestedVer = typeof body.latestAppVersion === 'string' ? body.latestAppVersion.trim() : undefined;
-      let requestedNotes = typeof body.updateNotes === 'string' ? body.updateNotes.trim() : undefined;
+      let release = {
+        latestAppVersion: typeof body.latestAppVersion === 'string' ? body.latestAppVersion.trim() : undefined,
+        updateNotes: typeof body.updateNotes === 'string' ? body.updateNotes.trim() : undefined,
+        clonerApkUrl: typeof body.clonerApkUrl === 'string' ? body.clonerApkUrl.trim() : undefined,
+      };
       if (action === 'pushUpdateAll') {
-        const [ghVer, ghNotes] = await Promise.all([
-          fetchGithubLatestAppVersion(true),
-          fetchGithubLatestReleaseNotes(true),
-        ]);
-        if (ghVer && (!requestedVer || compareSemver(ghVer, requestedVer) > 0)) {
-          requestedVer = ghVer;
-        }
-        if (ghNotes && !requestedNotes) {
-          requestedNotes = ghNotes;
-        }
+        const github = await fetchGithubRelease(true);
+        release = releaseForPush(await getGlobalConfig(store), github, {
+          version: release.latestAppVersion,
+          notes: release.updateNotes,
+          url: release.clonerApkUrl,
+        });
+        if (release.error) return json({ error: release.error }, 409);
+      } else {
+        const error = releaseError(await getGlobalConfig(store), release);
+        if (error) return json({ error }, 409);
       }
       const next = await saveGlobalConfig(store, {
+        ...release,
         deltaDriveUrl: typeof body.deltaDriveUrl === 'string' ? body.deltaDriveUrl.trim() : undefined,
-        clonerApkUrl: typeof body.clonerApkUrl === 'string' ? body.clonerApkUrl.trim() : undefined,
         announcement: typeof body.announcement === 'string' ? body.announcement.trim() : undefined,
-        latestAppVersion: requestedVer,
         minAppVersion: typeof body.minAppVersion === 'string' ? body.minAppVersion.trim() : undefined,
-        updateNotes: requestedNotes,
         forceUpdate: typeof body.forceUpdate === 'boolean' ? body.forceUpdate : undefined,
         bumpEpoch: action === 'pushUpdateAll' || body.bumpEpoch === true,
       });

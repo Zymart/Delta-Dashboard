@@ -4,6 +4,7 @@ import { storeIdFor } from './lib/identity.mjs';
 import { getAccess, getStoreRole, hasOrderPermission, isTrustedStoreRole, isVerifiedSeller } from './lib/roles.mjs';
 import { getLicenseStore } from './lib/store.mjs';
 import { getPublicProfileMap } from './profile.mjs';
+import { addressedTo, chatTargets, latestAttention, resolveMentions } from './lib/chat.mjs';
 
 const POST = 'marketplace/catalog/posts/';
 const SHOP = 'marketplace/catalog/stores/';
@@ -113,12 +114,14 @@ function buildTranscriptText(deal, statusLabel) {
   if (!msgs.length) {
     lines.push('(No messages were sent in this chat.)');
   } else {
+    const linesById = new Map(msgs.map((m, index) => [m.id, index + 1]));
     for (const m of msgs) {
       const ts = m.createdAt ? new Date(m.createdAt).toISOString().replace('T', ' ').slice(0, 19) + ' UTC' : '';
       const role = m.role ? ` (${m.role})` : '';
       const textPart = m.text ? m.text : '';
       const attPart = m.attachment?.name ? ` [Attachment: ${m.attachment.name}]` : '';
-      lines.push(`[${ts}] ${m.name || 'User'}${role}: ${textPart}${attPart}`.trimEnd());
+      const reply = linesById.has(m.replyTo) ? ` [reply to #${linesById.get(m.replyTo)}]` : '';
+      lines.push(`#${linesById.get(m.id)} [${ts}] ${m.name || 'User'}${role}${reply}: ${textPart}${attPart}`.trimEnd());
     }
   }
   if (Array.isArray(deal.vouches) && deal.vouches.length) {
@@ -261,11 +264,22 @@ function present(deal, actor, detail = false, profileMap = null, shopMap = null)
     ...(deal.currency ? { currency: deal.currency } : {}),
     ...(deal.optionLabel ? { optionLabel: deal.optionLabel } : {}),
   };
+  if (result.actions.includes('message')) {
+    if (detail) result.mentionTargets = chatTargets(deal, actor, profileMap);
+    else result.attention = latestAttention(deal, actor);
+  }
   if (detail) {
-    result.messages = deal.messages.map(({ author, ...m }) => {
+    result.messages = deal.messages.map(({ author, mentions, ...m }) => {
       const p = validId.test(author || '') ? profileMap?.get(author) : null;
       return {
         ...m,
+        ...(mentions?.length ? {
+          mentions: mentions.map((mention) => ({
+            start: mention.start,
+            end: mention.end,
+            mine: addressedTo(mention, actor),
+          })),
+        } : {}),
         name: p?.nickname || m.name,
         ...(p?.avatar ? { avatar: p.avatar } : {}),
         mine: author === actor.id,
@@ -638,6 +652,11 @@ async function change(store, actor, body, shopMap) {
         if (!text && !hasAttachment) throw new DealError('Enter a message or attach a file.');
         if (text.length > 1000) throw new DealError('Enter a message up to 1,000 characters.');
         if (deal.messages.length >= 300) throw new DealError('Chat limit reached.', 409);
+        const replyTo = body.replyTo;
+        if (replyTo !== undefined && (typeof replyTo !== 'string' || !deal.messages.some((m) => m.id === replyTo))) {
+          throw new DealError('Choose a message from this conversation to reply to.');
+        }
+        const mentions = resolveMentions(text, chatTargets(deal, actor));
 
         let attachmentMeta = null;
         let uploadedMediaId = '';
@@ -663,8 +682,10 @@ async function change(store, actor, body, shopMap) {
           role,
           author: actor.id,
           text,
+          ...(replyTo ? { replyTo } : {}),
+          ...(mentions.length ? { mentions } : {}),
           ...(attachmentMeta ? { attachment: attachmentMeta } : {}),
-          createdAt: now(),
+          createdAt: new Date(Math.max(Date.now(), Date.parse(deal.updatedAt) + 1)).toISOString(),
         };
         try {
           return await update(store, deal, { messages: [...deal.messages, message] });

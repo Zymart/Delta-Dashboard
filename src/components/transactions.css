@@ -135,6 +135,20 @@
 .deal-conversation h2 svg {
   color: var(--muted);
 }
+.deal-conversation .deal-mention-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: -9px 0 -9px auto;
+  min-height: 40px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 550;
+}
+.deal-mention-trigger:is(:hover, [aria-expanded='true']) { background: var(--soft); }
+.deal-conversation .deal-mention-trigger svg { color: inherit; }
 .deal-log {
   flex: 1;
   min-height: 0;
@@ -180,7 +194,7 @@
 .deal-message + .deal-message {
   margin-top: 16px;
 }
-.deal-message > div {
+.deal-message .deal-author {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
@@ -196,9 +210,99 @@
 .deal-message p {
   padding: 10px 14px;
   background: #24262e;
-  max-width: 88%;
+  max-width: 100%;
   border-radius: 4px 14px 14px;
   white-space: pre-wrap;
+}
+.deal-message:focus {
+  outline: 1px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 10px;
+  background: var(--soft);
+}
+.deal-line, .deal-content {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: 4px;
+}
+.deal-content {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.deal-content > div { max-width: 100%; }
+.deal-content > :first-child { margin-top: 0; }
+.deal-line .deal-reply {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+}
+.deal-line .deal-reply:hover { color: var(--accent); }
+.deal-message.own .deal-line { flex-direction: row-reverse; }
+.deal-message.own .deal-content { align-items: flex-end; }
+.deal-message mark {
+  color: #b4dcff;
+  background: #4c95e82b;
+  border-radius: 4px;
+  font-weight: 600;
+}
+.deal-message mark.for-me {
+  color: #ffdc8f;
+  background: #e2aa392c;
+}
+.deal-quote, .deal-reply-preview {
+  display: flex;
+  text-align: left;
+  min-width: 0;
+  background: #ffffff09;
+  border-radius: 4px 10px 10px 4px;
+  border-left: 3px solid var(--accent);
+  font-size: 12px;
+  color: var(--muted);
+}
+.deal-quote {
+  padding: 6px 10px;
+  max-width: min(330px, 100%);
+  flex-direction: column;
+}
+.deal-quote:hover { background: var(--soft); }
+.deal-reply-preview {
+  align-items: center;
+  margin: 8px 14px;
+  padding-left: 10px;
+  gap: 8px;
+}
+.deal-reply-preview > div { flex: 1; min-width: 0; }
+.deal-quote :is(strong, span), .deal-reply-preview :is(span, strong) {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.deal-reply-preview strong, .deal-quote strong { color: var(--accent); }
+.deal-jump {
+  position: relative;
+  height: 0;
+  z-index: 1;
+}
+.deal-jump button {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
+  background: var(--panel);
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 12px #0005;
+  font-size: 12px;
+  font-weight: 600;
 }
 .deal-message.own {
   align-items: flex-end;
@@ -208,6 +312,7 @@
   border-radius: 14px 4px 14px 14px;
 }
 .deal-composer {
+  position: relative;
   display: flex;
   gap: 10px;
   border-top: 1px solid var(--line);
@@ -220,11 +325,48 @@
   resize: none;
   field-sizing: content;
 }
-.deal-composer button {
+.deal-composer > button {
   width: 44px;
   min-height: 44px;
   padding: 0;
   flex: none;
+}
+.deal-targets {
+  position: absolute;
+  z-index: 2;
+  inset: auto 10px 100%;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: 0 12px 24px #0006;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-height: min(206px, 34dvh);
+}
+.deal-targets button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 46px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  text-align: left;
+  color: #f6f6fc;
+  font-size: 13px;
+}
+.deal-targets button:is([aria-selected='true'], :hover) { background: var(--soft); }
+.deal-targets button strong, .deal-targets button strong + span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.deal-targets button > strong + span { color: var(--muted); }
+.deal-targets button small {
+  margin-left: auto;
+  color: var(--accent);
+  text-transform: capitalize;
 }
 .vouch-grid {
   display: grid;
@@ -451,9 +593,8 @@
   .deal-message + .deal-message {
     margin-top: 12px;
   }
-  .deal-message.own > div {
-    justify-content: flex-end;
-  }
+  .deal-line .deal-reply { width: 44px; height: 44px; }
+  .deal-conversation .deal-mention-trigger { min-height: 44px; margin-block: -11px; }
   .deal-message time {
     font-size: 10.5px;
   }

@@ -1,7 +1,6 @@
 import { generateLicenseKey, verifyClientKeystoreSignature } from './lib/crypto.mjs';
 import {
   appendKeyToIndex,
-  fetchGithubLatestAppVersion,
   getAllKeyRecords,
   getAllOrders,
   getEffectiveOwnerDiscordIds,
@@ -10,6 +9,7 @@ import {
   saveGlobalConfig,
 } from './lib/store.mjs';
 import { applyKeyTimeChange, sanitizeKeyForClient } from './lib/license-core.mjs';
+import { fetchGithubRelease, releaseForPush } from './lib/releases.mjs';
 import { json } from './lib/http.mjs';
 
 /**
@@ -96,11 +96,11 @@ export default async (req) => {
   const nowMs = Date.now();
 
   if (action === 'getSummary') {
-    const [records, config, orders, githubLatestVersion] = await Promise.all([
+    const [records, config, orders, github] = await Promise.all([
       getAllKeyRecords(store),
       getGlobalConfig(store),
       getAllOrders(store),
-      fetchGithubLatestAppVersion(false),
+      fetchGithubRelease(),
     ]);
     const sanitized = records.map(sanitizeKeyForClient);
     return json({
@@ -113,7 +113,8 @@ export default async (req) => {
         blockedSpoofs: sanitized.reduce((a, k) => a + (k.spoofAttempts || 0), 0),
       },
       config,
-      githubLatestVersion,
+      githubLatestVersion: github?.version || '',
+      githubLatestNotes: github?.notes || '',
       keys: sanitized.slice(0, 60),
     });
   }
@@ -227,9 +228,11 @@ export default async (req) => {
   }
 
   if (action === 'pushUpdateAll') {
-    const ghVer = await fetchGithubLatestAppVersion(true);
+    const github = await fetchGithubRelease(true);
+    const release = releaseForPush(await getGlobalConfig(store), github);
+    if (release.error) return json({ ok: false, error: release.error }, 409);
     const next = await saveGlobalConfig(store, {
-      latestAppVersion: ghVer || undefined,
+      ...release,
       forceUpdate: typeof body.forceUpdate === 'boolean' ? body.forceUpdate : true,
       bumpEpoch: true,
     });

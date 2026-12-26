@@ -5,8 +5,6 @@ import {
   appendAccountNotification,
   appendKeyToIndex,
   enqueueBotEvent,
-  fetchGithubLatestAppVersion,
-  fetchGithubLatestReleaseNotes,
   getAccountByDiscordId,
   getAccountById,
   getAllAccounts,
@@ -24,6 +22,7 @@ import {
   saveProducts,
 } from './lib/store.mjs';
 import { applyKeyTimeChange, sanitizeKeyForClient } from './lib/license-core.mjs';
+import { fetchGithubRelease, liveRelease, releaseForPush } from './lib/releases.mjs';
 import { json } from './lib/http.mjs';
 import {
   getAccess,
@@ -85,18 +84,6 @@ async function resolveDiscordActor(store, discordId) {
   };
 }
 
-function compareSemver(a, b) {
-  const pa = String(a || '').match(/\d+/g)?.map(Number) || [];
-  const pb = String(b || '').match(/\d+/g)?.map(Number) || [];
-  const len = Math.max(pa.length, pb.length);
-  for (let i = 0; i < len; i++) {
-    const x = pa[i] || 0;
-    const y = pb[i] || 0;
-    if (x !== y) return x - y;
-  }
-  return 0;
-}
-
 export default (req) => handleBotBridge(req, getLicenseStore());
 
 export async function handleBotBridge(req, store) {
@@ -156,17 +143,17 @@ export async function handleBotBridge(req, store) {
   }
 
   if (action === 'getLatestRelease') {
-    const [cfg, ghVer, ghNotes] = await Promise.all([
+    const [cfg, github] = await Promise.all([
       getGlobalConfig(store),
-      fetchGithubLatestAppVersion(Boolean(body.force)),
-      fetchGithubLatestReleaseNotes(Boolean(body.force)),
+      fetchGithubRelease(Boolean(body.force)),
     ]);
+    const live = liveRelease(cfg, github);
     return json({
       ok: true,
-      liveVersion: cfg.latestAppVersion || ghVer || '',
-      githubLatestVersion: ghVer || '',
-      updateNotes: cfg.updateNotes || ghNotes || '',
-      githubLatestNotes: ghNotes || '',
+      liveVersion: live.latestAppVersion,
+      githubLatestVersion: github?.version || '',
+      updateNotes: live.updateNotes,
+      githubLatestNotes: github?.notes || '',
       forceUpdate: Boolean(cfg.forceUpdate),
       updateEpoch: Number(cfg.updateEpoch || 0),
       releaseChannelId: RELEASE_NOTES_CHANNEL_ID,
@@ -182,11 +169,10 @@ export async function handleBotBridge(req, store) {
 
   // 2) Self-service member actions
   if (action === 'getUserProfile') {
-    const [keys, orders, ghVer, ghNotes] = await Promise.all([
+    const [keys, orders, github] = await Promise.all([
       getKeysForUser(store, { accountId: actor.account?.id || '', discordId: actor.discordId }),
       getOrdersForUser(store, { accountId: actor.account?.id || '', discordId: actor.discordId }),
-      fetchGithubLatestAppVersion(false),
-      fetchGithubLatestReleaseNotes(false),
+      fetchGithubRelease(),
     ]);
     return json({
       ok: true,
@@ -221,8 +207,7 @@ export async function handleBotBridge(req, store) {
         createdAt: o.createdAt,
         reviewedAt: o.reviewedAt || null,
       })),
-      latestAppVersion: actor.config.latestAppVersion || ghVer || '',
-      updateNotes: actor.config.updateNotes || ghNotes || '',
+      ...liveRelease(actor.config, github),
     });
   }
 
@@ -284,11 +269,11 @@ export async function handleBotBridge(req, store) {
     if (!actor.isOwner && !actor.isStaff) {
       return json({ ok: false, error: 'FORBIDDEN', message: 'Staff or Owner website role required.' }, 403);
     }
-    const [records, accounts, orders, ghVer] = await Promise.all([
+    const [records, accounts, orders, github] = await Promise.all([
       getAllKeyRecords(store),
       getAllAccounts(store),
       getAllOrders(store),
-      fetchGithubLatestAppVersion(false),
+      fetchGithubRelease(),
     ]);
     const sanitized = records.map(sanitizeKeyForClient);
     return json({
@@ -303,7 +288,7 @@ export async function handleBotBridge(req, store) {
         totalUsers: accounts.length,
         pendingOrders: orders.filter((o) => o.status === 'pending').length,
         liveAppVersion: actor.config.latestAppVersion || '',
-        githubLatestVersion: ghVer || '',
+        githubLatestVersion: github?.version || '',
         updateEpoch: Number(actor.config.updateEpoch || 0),
       },
     });
@@ -677,23 +662,14 @@ export async function handleBotBridge(req, store) {
     if (!actor.isOwner) {
       return json({ ok: false, error: 'FORBIDDEN', message: 'Owner role required to push app updates.' }, 403);
     }
-    const [ghVer, ghNotes] = await Promise.all([
-      fetchGithubLatestAppVersion(true),
-      fetchGithubLatestReleaseNotes(true),
-    ]);
-    let requestedVer = typeof body.version === 'string' && body.version.trim()
-      ? body.version.trim()
-      : ghVer || actor.config.latestAppVersion;
-    if (ghVer && (!requestedVer || compareSemver(ghVer, requestedVer) > 0)) {
-      requestedVer = ghVer;
-    }
-    const finalNotes = (typeof body.notes === 'string' && body.notes.trim())
-      ? body.notes.trim()
-      : ghNotes || actor.config.updateNotes || `ReLife v${requestedVer} is now available!`;
+    const github = await fetchGithubRelease(true);
+    const release = releaseForPush(await getGlobalConfig(store), github, {
+      version: body.version, notes: body.notes,
+    });
+    if (release.error) return json({ ok: false, error: release.error }, 409);
 
     const next = await saveGlobalConfig(store, {
-      latestAppVersion: requestedVer,
-      updateNotes: finalNotes,
+      ...release,
       forceUpdate: typeof body.forceUpdate === 'boolean' ? body.forceUpdate : actor.config.forceUpdate,
       bumpEpoch: true,
     });

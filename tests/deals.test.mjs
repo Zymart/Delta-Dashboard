@@ -250,6 +250,88 @@ test('Mediated purchase protects payment and chat, authenticates both vouches an
   await call('Buyer', message, 403);
 });
 
+test('Mentions are resolved inside each private chat and inbox alerts omit message contents', async () => {
+  const { call, buy } = await setup();
+  const { id } = (await call('Buyer', buy)).deal;
+  assert.equal((await call('Peer', detail(id))).deal.mentionTargets, undefined);
+  await call('Staff', { action: 'claim', id });
+  const targets = (await call('Buyer', detail(id))).deal.mentionTargets;
+  assert.deepEqual(targets.map((person) => person.handle), ['seller.test', 'staff.test', 'owner']);
+  const text = '📦 Secret delivery @SeLLer.Test, @midman! @owner. @other.test test@owner hello@buyer.test';
+  const sent = await call('Buyer', {
+    action: 'message', id, text, mentions: [{ role: 'staff' }], participants: ['Other'], replyName: 'Fake',
+  });
+  const mine = sent.deal.messages[0];
+  assert.deepEqual(mine.mentions.map(({ start, end }) => text.slice(start, end)), ['@SeLLer.Test', '@midman', '@owner']);
+  assert.ok(mine.mentions.every((mention) => !mention.mine && !mention.id));
+  for (const [i, name] of ['Seller', 'Staff', 'Owner'].entries()) {
+    const { messages } = (await call(name, detail(id))).deal;
+    assert.deepEqual(messages[0].mentions.map((m) => m.mine), [0, 1, 2].map((j) => i === j));
+    const inbox = (await call(name)).deals[0];
+    assert.deepEqual(inbox.attention, { type: 'mention', at: mine.createdAt });
+    assert.doesNotMatch(JSON.stringify(inbox), /Secret delivery|mentions|mentionTargets|@owner/);
+  }
+  assert.equal((await call('Buyer')).deals[0].attention, undefined);
+  await call('Other', detail(id), 404);
+  await call('Peer', detail(id), 404);
+  await call('Seller', { action: 'message', id, text: 'Other text', mentions: [{ role: 'buyer' }] });
+  assert.equal((await call('Buyer')).deals[0].attention, undefined);
+  assert.equal((await call('Staff')).deals[0].attention.at, mine.createdAt);
+  await call('Owner', { action: 'cancel', id });
+  const closed = (await call('Buyer', detail(id))).deal;
+  assert.equal(closed.mentionTargets, undefined);
+  assert.equal((await call('Owner')).deals[0].attention, undefined);
+});
+
+test('Store staff mentions follow current order permissions and never target the store placeholder', async () => {
+  const { call, buy, store } = await setup();
+  const { id } = (await call('Buyer', buy)).deal;
+  const key = transaction(id);
+  await store.setJson(key, {
+    ...(await store.getJson(key)),
+    kind: 'store_order',
+    seller: { id: 'official_store', name: 'ReLife Store' },
+    status: 'active',
+    mediated: false,
+  });
+  const { mentionTargets } = (await call('Buyer', detail(id))).deal;
+  assert.deepEqual(mentionTargets.map((p) => p.handle), ['staff', 'owner']);
+  await call('Buyer', { action: 'message', id, text: '@staff Please assist.' });
+  await call('Staff', detail(id), 404);
+  assert.deepEqual((await call('Staff')).deals, []);
+  await setStaffPermissions(store, ['orders_view']);
+  assert.equal((await call('Staff')).deals[0].attention.type, 'mention');
+  assert.equal((await call('Staff', detail(id))).deal.messages[0].mentions[0].mine, true);
+  await setStaffPermissions(store, []);
+  await call('Staff', detail(id), 404);
+  assert.deepEqual((await call('Staff')).deals, []);
+});
+
+test('Replies point only to messages in this transaction, preserve archive context and alert the author', async () => {
+  const { call, buy, store } = await setup();
+  const { id } = (await call('Buyer', buy)).deal;
+  await call('Staff', { action: 'claim', id });
+  const { id: otherId } = (await call('Other', buy)).deal;
+  await call('Peer', { action: 'claim', id: otherId });
+  const other = (await call('Other', { action: 'message', id: otherId, text: 'Other conversation' })).deal.messages[0];
+  const reply = { action: 'message', id, text: 'Thanks', replyTo: other.id };
+  await call('Buyer', reply, 400);
+  await call('Other', reply, 404);
+  await call('Staff', { ...reply, replyTo: { id: other.id } }, 400);
+  const parent = (await call('Seller', { action: 'message', id, text: 'Ready?' })).deal.messages[0];
+  const buyer = (await call('Buyer', { ...reply, replyTo: parent.id, quote: 'Fake text' })).deal;
+  assert.equal(buyer.messages[1].replyTo, parent.id);
+  assert.equal(buyer.messages[1].quote, undefined);
+  assert.equal((await call('Seller')).deals[0].attention.type, 'reply');
+  assert.equal((await call('Staff')).deals[0].attention, undefined);
+  await call('Owner', { action: 'cancel', id });
+  assert.deepEqual((await store.getJson(transaction(id))).messages, []);
+  const { transcript } = await call('Seller', '?transcript=' + id + '&preview=1');
+  assert.match(transcript.text, /reply to #1/);
+  assert.doesNotMatch(transcript.text, /Other conversation|Fake text/);
+  await call('Other', '?transcript=' + id + '&preview=1', 404);
+});
+
 test('Buy validates account, stock, method, listing version and verified status on the server', async () => {
   const { store, call, buy, listing } = await setup();
   await call(null, buy, 401);
