@@ -1,19 +1,34 @@
 import { useEffect, useState } from 'react';
-import { Copy, Check, Eye, EyeOff, KeyRound, Smartphone, Timer, Webhook } from 'lucide-react';
+import { Copy, Check, Eye, EyeOff, KeyRound, RotateCcw, Smartphone, Timer, Webhook } from 'lucide-react';
 import { formatDurationLabel, formatCountdown } from '../lib/timeUtils.js';
 import { request } from '../lib/api.js';
 
-function License({ license: l }) {
+function formatResetWait(iso, nowMs) {
+  const diff = Date.parse(iso || '') - nowMs;
+  if (!Number.isFinite(diff) || diff <= 0) return '';
+  const h = Math.floor(diff / 3600_000);
+  const m = Math.floor((diff % 3600_000) / 60_000);
+  const s = Math.floor((diff % 60_000) / 1000);
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
+function License({ license: l, onResetHwid, busyKey }) {
   const [visible, show] = useState(false);
   const [copied, copy] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [now, tick] = useState(Date.now);
   useEffect(() => {
-    if (!l.expiresAt) return;
+    if (!l.expiresAt && !l.nextSelfHwidResetAt) return;
     const id = setInterval(() => tick(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [l.expiresAt]);
+  }, [l.expiresAt, l.nextSelfHwidResetAt]);
   const cd = l.expiresAt && formatCountdown(l.expiresAt, now);
   const status = cd?.expired ? 'expired' : l.status || 'active';
+  const resetWait = l.nextSelfHwidResetAt ? formatResetWait(l.nextSelfHwidResetAt, now) : '';
+  const isResetting = busyKey === l.key;
+  const canSelfReset = status === 'active' && l.hwidBound && !resetWait;
   return (
     <article className="relife-card space-y-4 rounded-xl p-5">
       <div className="bar">
@@ -70,6 +85,51 @@ function License({ license: l }) {
           {l.lastSeenAt && <span>Last active {new Date(l.lastSeenAt).toLocaleString()}</span>}
         </div>
       )}
+      {status === 'active' && (l.hwidBound || resetWait) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
+          <span className="text-xs text-zinc-400">
+            {resetWait
+              ? `Daily free HWID reset used · Next in ${resetWait}`
+              : 'Free HWID reset available (1 per day)'}
+          </span>
+          {l.hwidBound &&
+            (confirmReset && canSelfReset ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className="btn !min-h-8 !px-2.5 text-xs"
+                  disabled={isResetting}
+                  onClick={() => setConfirmReset(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn primary !min-h-8 !px-3 text-xs"
+                  disabled={isResetting}
+                  onClick={async () => {
+                    await onResetHwid(l.key);
+                    setConfirmReset(false);
+                  }}
+                >
+                  <RotateCcw size={13} />
+                  {isResetting ? 'Resetting…' : 'Confirm reset'}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="btn !min-h-9 !px-3 text-xs"
+                disabled={!canSelfReset || Boolean(busyKey)}
+                onClick={() => setConfirmReset(true)}
+                title={resetWait ? `Next free reset in ${resetWait}` : 'Unlink current device (1 free reset per day)'}
+              >
+                <RotateCcw size={14} />
+                {resetWait ? `Reset in ${resetWait}` : 'Free HWID Reset'}
+              </button>
+            ))}
+        </div>
+      )}
     </article>
   );
 }
@@ -78,7 +138,24 @@ export default function Keys({ state, refresh, navigate }) {
   const [code, setCode] = useState('');
   const [webhook, setWebhook] = useState(state.user.webhookUrl || '');
   const [busy, setBusy] = useState(false);
+  const [busyKey, setBusyKey] = useState('');
   const [status, setStatus] = useState({});
+
+  async function resetHwid(keyCode) {
+    if (busyKey) return;
+    setBusyKey(keyCode);
+    setStatus({});
+    try {
+      const data = await request('me', { action: 'resetOwnHwid', key: keyCode });
+      if (!data.authenticated) throw Error('Sign in again to continue.');
+      setStatus({ msg: 'HWID reset! You can now log in on a new device (next free reset available in 24h).' });
+      await refresh();
+    } catch (error) {
+      setStatus({ msg: error.message, error: true });
+    } finally {
+      setBusyKey('');
+    }
+  }
   async function submit(e, redeem) {
     e.preventDefault();
     setBusy(true);
@@ -122,7 +199,9 @@ export default function Keys({ state, refresh, navigate }) {
       </form>
       <div className="grid gap-4 xl:grid-cols-2">
         {state.keys?.length ? (
-          state.keys.map((l) => <License key={l.key} license={l} />)
+          state.keys.map((l) => (
+            <License key={l.key} license={l} onResetHwid={resetHwid} busyKey={busyKey} />
+          ))
         ) : (
           <div className="empty col-span-full">
             <KeyRound />

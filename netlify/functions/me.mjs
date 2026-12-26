@@ -5,7 +5,7 @@ import {
   getLicenseStore,
   saveAccount,
 } from './lib/store.mjs';
-import { sanitizeKeyForClient } from './lib/license-core.mjs';
+import { SELF_HWID_RESET_COOLDOWN_MS, sanitizeKeyForClient } from './lib/license-core.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
 import { isMailerConfigured } from './lib/mailer.mjs';
 import { getAccess, isVerifiedSeller, publicConfig } from './lib/roles.mjs';
@@ -37,6 +37,7 @@ export async function handleMe(req, store) {
   });
 
   let redeemedKey = '';
+  let resetHwidKey = '';
 
   if (req.method === 'POST') {
     const body = await req.json().catch(() => ({}));
@@ -110,6 +111,48 @@ export async function handleMe(req, store) {
         accountId: session.accountId,
         discordId: session.discordId,
       });
+    } else if (action === 'resetOwnHwid') {
+      if (!session.isOwner && (!session.emailVerified || !session.discordConnected)) {
+        return json(
+          { error: 'Verify your Gmail and connect your Discord account first.' },
+          403,
+        );
+      }
+      const code = String(body.key || '').trim().toUpperCase().replace(/\s+/g, '');
+      const owned = rawKeys.find((k) => k && k.key === code);
+      if (!owned) {
+        return json({ error: 'License key not found on your account.' }, 404);
+      }
+      if (owned.status !== 'active') {
+        return json({ error: 'Only active keys can reset HWID.' }, 403);
+      }
+      if (owned.expiresAt && new Date(owned.expiresAt).getTime() <= Date.now()) {
+        return json({ error: 'This key has expired.' }, 403);
+      }
+      if (!owned.hwidBinding) {
+        return json({ error: 'No device is currently linked to this key.' }, 400);
+      }
+      const nowMs = Date.now();
+      const lastResetMs = owned.lastSelfHwidResetAt ? Date.parse(owned.lastSelfHwidResetAt) : NaN;
+      if (Number.isFinite(lastResetMs) && nowMs - lastResetMs < SELF_HWID_RESET_COOLDOWN_MS) {
+        const remainMs = SELF_HWID_RESET_COOLDOWN_MS - (nowMs - lastResetMs);
+        const hrs = Math.floor(remainMs / 3600_000);
+        const mins = Math.ceil((remainMs % 3600_000) / 60_000);
+        const label = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+        return json(
+          { error: `Free HWID reset is limited to 1 per day. Next reset available in ${label}.` },
+          429,
+        );
+      }
+      owned.hwidBinding = null;
+      owned.lastSelfHwidResetAt = new Date(nowMs).toISOString();
+      owned.selfHwidResetCount = Number(owned.selfHwidResetCount || 0) + 1;
+      await store.setJson(`keys/${owned.key}`, owned);
+      resetHwidKey = owned.key;
+      rawKeys = await getKeysForUser(store, {
+        accountId: session.accountId,
+        discordId: session.discordId,
+      });
     } else if (typeof body.webhookUrl === 'string') {
       const cleaned = body.webhookUrl.trim();
       if (
@@ -170,6 +213,7 @@ export async function handleMe(req, store) {
     ...access,
     isVerifiedSeller: verified,
     redeemedKey,
+    resetHwidKey,
     user: {
       accountId: session.accountId,
       profileId: myStoreId || '',

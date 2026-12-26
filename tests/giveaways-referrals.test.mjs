@@ -475,3 +475,94 @@ test('Staff and above can pin a marketplace post above newer posts inside the sa
   assert.equal(feed.posts[0].pinned, true);
   assert.equal(feed.posts[1].id, newer.post.id);
 });
+
+test('Users get 1 free self-service HWID reset per 24h on their own active bound key', async () => {
+  const store = createMemoryStore();
+  const alice = await seedAccount(store, {
+    id: 'acc_hwid_alice',
+    email: 'hwidalice@example.com',
+    discordId: '400001',
+    username: 'hwidalice',
+    globalName: 'HWID Alice',
+  });
+  const bob = await seedAccount(store, {
+    id: 'acc_hwid_bob',
+    email: 'hwidbob@example.com',
+    discordId: '400002',
+    username: 'hwidbob',
+    globalName: 'HWID Bob',
+  });
+
+  const keyCode = 'RL-TEST-HWID-FREE-0001';
+  await store.setJson(`keys/${keyCode}`, {
+    key: keyCode,
+    status: 'active',
+    tier: 'pro',
+    maxClones: 9,
+    durationDays: 30,
+    ownerAccountId: alice.acc.id,
+    ownerDiscordId: alice.acc.discordId,
+    redeemedAt: new Date().toISOString(),
+    hwidBinding: { hardwareHash: 'a'.repeat(64), deviceLabel: 'Phone 1', boundAt: new Date().toISOString() },
+    createdAt: new Date().toISOString(),
+  });
+  alice.acc.keyIds = [keyCode];
+  await saveAccount(store, alice.acc);
+
+  // Bob cannot reset Alice's key
+  const bobTry = await handleMe(
+    makeReq('https://example.test/api/me', {
+      method: 'POST',
+      cookie: bob.cookie,
+      body: { action: 'resetOwnHwid', key: keyCode },
+    }),
+    store,
+  );
+  assert.equal(bobTry.status, 404);
+
+  // Alice resets her own bound key -> succeeds & clears hwidBinding
+  const firstReset = await handleMe(
+    makeReq('https://example.test/api/me', {
+      method: 'POST',
+      cookie: alice.cookie,
+      body: { action: 'resetOwnHwid', key: keyCode },
+    }),
+    store,
+  );
+  assert.equal(firstReset.status, 200);
+  const firstData = await firstReset.json();
+  assert.equal(firstData.resetHwidKey, keyCode);
+  assert.equal(firstData.keys[0].hwidBound, false);
+  assert.ok(firstData.keys[0].nextSelfHwidResetAt);
+
+  // Re-bind to a second device immediately -> 2nd reset within 24h is blocked (429)
+  const recAfter = await store.getJson(`keys/${keyCode}`);
+  recAfter.hwidBinding = { hardwareHash: 'b'.repeat(64), deviceLabel: 'Phone 2', boundAt: new Date().toISOString() };
+  await store.setJson(`keys/${keyCode}`, recAfter);
+
+  const secondTooSoon = await handleMe(
+    makeReq('https://example.test/api/me', {
+      method: 'POST',
+      cookie: alice.cookie,
+      body: { action: 'resetOwnHwid', key: keyCode },
+    }),
+    store,
+  );
+  assert.equal(secondTooSoon.status, 429);
+
+  // After 24h elapses, next daily free reset succeeds again
+  recAfter.lastSelfHwidResetAt = new Date(Date.now() - 25 * 3600_000).toISOString();
+  await store.setJson(`keys/${keyCode}`, recAfter);
+
+  const nextDayReset = await handleMe(
+    makeReq('https://example.test/api/me', {
+      method: 'POST',
+      cookie: alice.cookie,
+      body: { action: 'resetOwnHwid', key: keyCode },
+    }),
+    store,
+  );
+  assert.equal(nextDayReset.status, 200);
+  const nextDayData = await nextDayReset.json();
+  assert.equal(nextDayData.keys[0].hwidBound, false);
+});

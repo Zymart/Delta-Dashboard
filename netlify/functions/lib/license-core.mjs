@@ -341,6 +341,8 @@ export async function verifyLicenseActivation({
   return { statusCode: 200, payload: responsePayload };
 }
 
+export const SELF_HWID_RESET_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
 export function sanitizeKeyForClient(rec) {
   if (!rec) return null;
   const isRedeemed = Boolean(
@@ -348,6 +350,8 @@ export function sanitizeKeyForClient(rec) {
       rec.ownerAccountId ||
       (rec.ownerDiscordId && rec.ownerDiscordId !== 'manual')
   );
+  const lastResetMs = rec.lastSelfHwidResetAt ? Date.parse(rec.lastSelfHwidResetAt) : NaN;
+  const nextResetMs = Number.isFinite(lastResetMs) ? lastResetMs + SELF_HWID_RESET_COOLDOWN_MS : 0;
   return {
     key: rec.key,
     label: rec.label || '',
@@ -372,6 +376,8 @@ export function sanitizeKeyForClient(rec) {
     hwidPreview: rec.hwidBinding?.hardwareHash
       ? `${rec.hwidBinding.hardwareHash.slice(0, 10)}...${rec.hwidBinding.hardwareHash.slice(-6)}`
       : '',
+    lastSelfHwidResetAt: rec.lastSelfHwidResetAt || null,
+    nextSelfHwidResetAt: nextResetMs > Date.now() ? new Date(nextResetMs).toISOString() : null,
     spoofAttempts: rec.spoofAttempts || 0,
     lastSpoofReason: rec.lastSpoofReason || '',
     lastSpoofAt: rec.lastSpoofAt || null,
