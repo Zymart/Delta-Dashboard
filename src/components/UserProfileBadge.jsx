@@ -250,7 +250,7 @@ export function UserBackgroundModal({ profileId, title = 'User background', clos
               ) : (
                 <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
                   {vouches.map((v) => (
-                    <article key={v.id} className="relife-subcard space-y-1.5 rounded-xl p-3 text-xs">
+                    <article key={v.id} className="relife-subcard space-y-2 rounded-xl p-3 text-left text-xs">
                       <div className="bar">
                         <span className="font-semibold text-white">
                           {v.product}
@@ -263,13 +263,42 @@ export function UserBackgroundModal({ profileId, title = 'User background', clos
                             <Star
                               key={n}
                               size={12}
-                              fill={n <= v.rating ? 'currentColor' : 'none'}
+                              fill={n <= Math.round(Number(v.rating || 0)) ? 'currentColor' : 'none'}
                               aria-hidden="true"
                             />
                           ))}
                         </span>
                       </div>
-                      {v.text && <p className="whitespace-pre-wrap text-zinc-300">{v.text}</p>}
+                      {v.type === 'midman' && (v.buyerReview || v.sellerReview) ? (
+                        <div className="space-y-1.5">
+                          {v.buyerReview && (
+                            <p className="text-zinc-300">
+                              <b className="text-cyan-200">Buyer ({v.buyerReview.author}):</b>{' '}
+                              {v.buyerReview.rating}★ {v.buyerReview.text}
+                            </p>
+                          )}
+                          {v.sellerReview && (
+                            <p className="text-zinc-300">
+                              <b className="text-emerald-200">Seller ({v.sellerReview.author}):</b>{' '}
+                              {v.sellerReview.rating}★ {v.sellerReview.text}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <>
+                          {v.text && <p className="whitespace-pre-wrap text-zinc-300">{v.text}</p>}
+                          {v.proofImage && (
+                            <a href={v.proofImage} target="_blank" rel="noopener noreferrer" className="block">
+                              <img
+                                src={v.proofImage}
+                                alt="Transaction proof"
+                                loading="lazy"
+                                className="max-h-36 rounded-lg border border-white/10 object-cover"
+                              />
+                            </a>
+                          )}
+                        </>
+                      )}
                       <div className="bar muted text-[11px]">
                         <span>By {v.author}</span>
                         {v.createdAt && <time>{shortDate.format(new Date(v.createdAt))}</time>}

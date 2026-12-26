@@ -527,7 +527,7 @@ test('Granular official store permissions & auto-transcript privacy (Support+ an
   );
   const vouched = await call(
     'other',
-    { action: 'vouch', id: bought.deal.id, buyer: { rating: 5 }, midman: { rating: 5 } },
+    { action: 'vouch', id: bought.deal.id, midman: { rating: 5 } },
     handleDeals,
   );
   assert.equal(vouched.deal.status, 'vouched');

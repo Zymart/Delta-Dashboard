@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   FileText,
+  ImagePlus,
   LockKeyhole,
   MessagesSquare,
   Paperclip,
@@ -230,20 +231,55 @@ function TransactionList({ deals, onSelect, refresh }) {
 }
 
 function Feedback({ deal, send, busy }) {
+  // With midman: Seller vouches ONLY midman; Buyer vouches BOTH seller (with optional proof) & midman (no image)
+  // Direct (no midman): Buyer vouches seller; Seller vouches buyer (both with optional proof image)
   const recipients =
     deal.role === 'seller'
       ? deal.midman
-        ? ['midman', 'buyer']
+        ? ['midman']
         : ['buyer']
       : deal.midman
-        ? ['midman', 'seller']
+        ? ['seller', 'midman']
         : ['seller'];
+  const [proofs, setProofs] = useState({});
+  const [imgErr, setImgErr] = useState('');
+  const [readingRole, setReadingRole] = useState('');
+
+  async function pickProof(role, e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImgErr('');
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setImgErr('Choose a PNG, JPG, or WebP screenshot as transaction proof.');
+      return;
+    }
+    setReadingRole(role);
+    try {
+      const dataUrl = await compressImageFile(file, {
+        maxWidth: 1200,
+        maxHeight: 1200,
+        quality: 0.84,
+        forceJpeg: true,
+      });
+      setProofs((prev) => ({ ...prev, [role]: dataUrl }));
+    } catch (err) {
+      setImgErr(err.message || 'Could not prepare proof image.');
+    } finally {
+      setReadingRole('');
+    }
+  }
+
   function submit(e) {
     e.preventDefault();
     const values = new FormData(e.currentTarget);
     const payload = {};
     for (const role of recipients) {
-      payload[role] = { rating: Number(values.get(role)), text: values.get(role + 'Text').trim() };
+      payload[role] = {
+        rating: Number(values.get(role)),
+        text: values.get(role + 'Text').trim(),
+        ...(role !== 'midman' && proofs[role] ? { image: proofs[role] } : {}),
+      };
     }
     send('vouch', payload);
   }
@@ -251,11 +287,18 @@ function Feedback({ deal, send, busy }) {
     <form className="editor" onSubmit={submit}>
       <p className="muted text-xs">
         {recipients.length > 1
-          ? `Required before closing: vouch both ${recipients.join(' and ')}.`
-          : `Required before closing: vouch the ${recipients[0]}.`}
+          ? 'Required before closing: vouch the seller (with optional proof photo) and the midman.'
+          : recipients[0] === 'midman'
+            ? 'Required before closing: vouch the midman. Your review will be combined with the buyer’s review in 1 verified midman vouch.'
+            : `Required before closing: vouch the ${recipients[0]} (optional proof photo supported).`}
       </p>
+      {imgErr && (
+        <p role="alert" className="error text-xs">
+          {imgErr}
+        </p>
+      )}
       {recipients.map((role) => (
-        <fieldset key={role} className="space-y-2" disabled={busy}>
+        <fieldset key={role} className="space-y-2.5" disabled={busy || !!readingRole}>
           <legend className="text-sm font-semibold [overflow-wrap:anywhere]">
             <span className="muted capitalize">{role} · </span>
             {deal[role]}
@@ -280,13 +323,59 @@ function Feedback({ deal, send, busy }) {
             className="field"
             name={role + 'Text'}
             maxLength={500}
-            placeholder="Write a public review (optional)"
+            placeholder={
+              role === 'midman'
+                ? 'Short feedback for the midman (optional, no proof image needed)'
+                : 'Write a public review (optional)'
+            }
             aria-label={'Review for ' + role}
           />
+          {role !== 'midman' ? (
+            <div className="space-y-2">
+              {proofs[role] ? (
+                <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/25 p-2">
+                  <img
+                    src={proofs[role]}
+                    alt="Transaction proof preview"
+                    className="h-14 w-20 rounded-lg object-cover"
+                  />
+                  <span className="min-w-0 flex-1 text-xs text-emerald-300">Transaction proof attached</span>
+                  <button
+                    type="button"
+                    className="btn plain error !min-h-8 !px-2 text-xs"
+                    onClick={() =>
+                      setProofs((prev) => {
+                        const next = { ...prev };
+                        delete next[role];
+                        return next;
+                      })
+                    }
+                  >
+                    <X size={14} /> Remove
+                  </button>
+                </div>
+              ) : (
+                <label className="!inline-flex cursor-pointer items-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-white/[0.08]">
+                  <ImagePlus size={15} className="text-cyan-300" />
+                  <span>{readingRole === role ? 'Preparing proof image…' : 'Attach proof screenshot (optional)'}</span>
+                  <input
+                    type="file"
+                    hidden
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={(e) => pickProof(role, e)}
+                  />
+                </label>
+              )}
+            </div>
+          ) : (
+            <p className="muted text-[11px]">
+              No proof photo needed for midman — buyer & seller reviews are grouped together on one card.
+            </p>
+          )}
         </fieldset>
       ))}
       <div className="form-actions">
-        <button className="btn primary" disabled={busy}>
+        <button className="btn primary" disabled={busy || !!readingRole}>
           {busy ? 'Publishing…' : recipients.length > 1 ? 'Publish both vouches' : 'Publish vouch'}
         </button>
       </div>
@@ -1038,7 +1127,7 @@ function Transaction({ id, onSelect, refresh }) {
                         <Icon size={16} />
                         {action === 'vouch' ? (
                           deal.midman ? (
-                            'Leave two vouches'
+                            deal.role === 'seller' ? 'Vouch midman' : 'Leave two vouches'
                           ) : (
                             'Leave a vouch'
                           )
@@ -1071,7 +1160,13 @@ function Transaction({ id, onSelect, refresh }) {
           )}
           {modal && deal.actions.includes(modal) && (
             <Dialog
-              title={modal === 'vouch' && deal.midman ? 'Leave two vouches' : actions[modal][0]}
+              title={
+                modal === 'vouch' && deal.midman
+                  ? deal.role === 'seller'
+                    ? 'Vouch midman'
+                    : 'Leave two vouches'
+                  : actions[modal][0]
+              }
               close={dismiss}
               busy={!!pending}
             >

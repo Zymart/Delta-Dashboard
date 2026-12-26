@@ -1,4 +1,4 @@
-import { randomCode, sha256Hex } from './lib/crypto.mjs';
+import { randomCode, sha256Hex, validateImageDataUrl } from './lib/crypto.mjs';
 import { json, resolveVerifiedSession } from './lib/http.mjs';
 import { storeIdFor } from './lib/identity.mjs';
 import { getAccess, getStoreRole, hasOrderPermission, isTrustedStoreRole, isVerifiedSeller } from './lib/roles.mjs';
@@ -9,6 +9,8 @@ const POST = 'marketplace/catalog/posts/';
 const SHOP = 'marketplace/catalog/stores/';
 const DEAL = 'marketplace/deals/';
 const DEAL_MEDIA = 'marketplace/deal-media/';
+const VOUCH_MEDIA = 'marketplace/vouch-media/';
+const VOUCH_IMAGE_URL = '/api/deals?vouchImage=';
 const DEAL_TRANSCRIPT = 'marketplace/deal-transcripts/';
 const validId = /^[a-f0-9]{32}$/;
 const MAX_ATTACHMENT_BYTES = 3_200_000;
@@ -122,7 +124,18 @@ function buildTranscriptText(deal, statusLabel) {
   if (Array.isArray(deal.vouches) && deal.vouches.length) {
     lines.push('', '----------------------------------------', 'VOUCHES:');
     for (const v of deal.vouches) {
-      lines.push(`- ${v.author} -> ${v.recipient} (${v.type}): ${v.rating}/5 ${v.text ? `"${v.text}"` : ''}`.trim());
+      if (v.type === 'midman' && (v.buyerReview || v.sellerReview)) {
+        const parts = [];
+        if (v.buyerReview) {
+          parts.push(`Buyer ${v.buyerReview.author}: ${v.buyerReview.rating}/5${v.buyerReview.text ? ` "${v.buyerReview.text}"` : ''}`);
+        }
+        if (v.sellerReview) {
+          parts.push(`Seller ${v.sellerReview.author}: ${v.sellerReview.rating}/5${v.sellerReview.text ? ` "${v.sellerReview.text}"` : ''}`);
+        }
+        lines.push(`- Midman ${v.recipient} (${v.rating}/5) -> ${parts.join(' | ')}`);
+      } else {
+        lines.push(`- ${v.author} -> ${v.recipient} (${v.type}): ${v.rating}/5 ${v.text ? `"${v.text}"` : ''}`.trim());
+      }
     }
   }
   lines.push('========================================', '');
@@ -337,14 +350,29 @@ async function buy(store, actor, body) {
   return deal;
 }
 
-function review(deal, actor, body, type) {
+async function buildReviewEntry(store, deal, actor, body, type) {
   const rating = body[type]?.rating;
   const text = body[type]?.text ?? '';
   if (!Number.isInteger(rating) || rating < 1 || rating > 5 || typeof text !== 'string' || text.length > 500)
     throw new DealError('Choose 1–5 stars and up to 500 characters per vouch.');
   const target = deal[type];
+  let proofImage = '';
+  // Transaction proof images are supported for seller & buyer vouches only (not needed for midman)
+  if (type !== 'midman' && typeof body[type]?.image === 'string' && body[type].image.startsWith('data:image/')) {
+    const checked = validateImageDataUrl(body[type].image, 1_500_000);
+    if (!checked.ok) throw new DealError(`Proof image: ${checked.error}`);
+    const mediaId = randomCode(16).toLowerCase();
+    await store.setJson(VOUCH_MEDIA + mediaId, {
+      dealId: deal.id,
+      mime: checked.mime,
+      base64: checked.buffer.toString('base64'),
+      createdAt: now(),
+    });
+    proofImage = VOUCH_IMAGE_URL + mediaId;
+  }
   return {
     id: randomCode(12).toLowerCase(),
+    dealId: deal.id,
     type,
     recipientId: target.id,
     recipient: target.name,
@@ -354,8 +382,90 @@ function review(deal, actor, body, type) {
     product: deal.name,
     rating,
     text: text.trim(),
+    ...(proofImage ? { proofImage } : {}),
     createdAt: now(),
   };
+}
+
+function mergeMidmanVouch(existingVouches, deal, actor, role, body) {
+  const rating = body.midman?.rating;
+  const text = body.midman?.text ?? '';
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5 || typeof text !== 'string' || text.length > 500) {
+    throw new DealError('Choose 1–5 stars and up to 500 characters per vouch.');
+  }
+  const part = {
+    author: actor.name,
+    authorId: actor.id,
+    rating,
+    text: text.trim(),
+    createdAt: now(),
+  };
+  const sideKey = role === 'seller' ? 'sellerReview' : 'buyerReview';
+  const list = [...existingVouches];
+  const idx = list.findIndex((v) => v.type === 'midman');
+  if (idx >= 0) {
+    const prev = list[idx];
+    const buyerReview = sideKey === 'buyerReview' ? part : prev.buyerReview || null;
+    const sellerReview = sideKey === 'sellerReview' ? part : prev.sellerReview || null;
+    const ratings = [buyerReview?.rating, sellerReview?.rating].filter((r) => Number.isFinite(r));
+    const avg = ratings.length
+      ? Math.round((ratings.reduce((s, r) => s + r, 0) / ratings.length) * 10) / 10
+      : rating;
+    const authors = [buyerReview?.author, sellerReview?.author].filter(Boolean);
+    list[idx] = {
+      ...prev,
+      dealId: deal.id,
+      buyerReview,
+      sellerReview,
+      buyerName: deal.buyer?.name || prev.buyerName || '',
+      sellerName: deal.seller?.name || prev.sellerName || '',
+      dealAmount: deal.quantity * deal.price,
+      currency: deal.currency || prev.currency || 'PHP',
+      author: authors.join(' & ') || actor.name,
+      rating: avg,
+      text: '',
+      updatedAt: now(),
+    };
+    return list;
+  }
+
+  const target = deal.midman;
+  const created = {
+    id: randomCode(12).toLowerCase(),
+    dealId: deal.id,
+    type: 'midman',
+    recipientId: target.id,
+    recipient: target.name,
+    recipientUsername: target.username || '',
+    buyerName: deal.buyer?.name || '',
+    sellerName: deal.seller?.name || '',
+    dealAmount: deal.quantity * deal.price,
+    currency: deal.currency || 'PHP',
+    buyerReview: sideKey === 'buyerReview' ? part : null,
+    sellerReview: sideKey === 'sellerReview' ? part : null,
+    author: actor.name,
+    authorId: actor.id,
+    product: deal.name,
+    rating,
+    text: '',
+    createdAt: now(),
+    updatedAt: now(),
+  };
+  return [...list, created];
+}
+
+async function readVouchImage(store, id) {
+  if (!validId.test(id)) throw new DealError('Image not found.', 404);
+  const file = await store.getJson(VOUCH_MEDIA + id);
+  if (!file) throw new DealError('Image not found.', 404);
+  return new Response(Buffer.from(file.base64, 'base64'), {
+    headers: {
+      'content-type': file.mime,
+      'cache-control': 'public, max-age=86400',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'; sandbox",
+    },
+  });
 }
 
 function parseAttachment(raw) {
@@ -479,19 +589,28 @@ async function change(store, actor, body, shopMap) {
         return complete(store, deal, actor, role);
       case 'vouch': {
         if (!deal.midman && body.midman) throw new DealError('No midman for this transaction.');
+        // With midman: Buyer vouches BOTH seller & midman; Seller vouches ONLY midman (combined into 1 midman vouch card!)
+        // Direct (no midman): Buyer vouches seller; Seller vouches buyer.
         const recipients =
           role === 'buyer'
             ? deal.midman
-              ? ['midman', 'seller']
+              ? ['seller', 'midman']
               : ['seller']
             : deal.midman
-              ? ['midman', 'buyer']
+              ? ['midman']
               : ['buyer'];
-        const added = recipients.map((type) => review(deal, actor, body, type));
+        let nextVouches = [...(deal.vouches || [])];
+        for (const type of recipients) {
+          if (type === 'midman') {
+            nextVouches = mergeMidmanVouch(nextVouches, deal, actor, role, body);
+          } else {
+            const entry = await buildReviewEntry(store, deal, actor, body, type);
+            nextVouches = [...nextVouches, entry];
+          }
+        }
         const nextBuyerVouched = Boolean(deal.buyerVouched || role === 'buyer');
         const nextSellerVouched = Boolean(deal.sellerVouched || role === 'seller');
         const allVouched = nextBuyerVouched && nextSellerVouched;
-        const nextVouches = [...(deal.vouches || []), ...added];
         if (allVouched) {
           const previousMessages = deal.messages;
           await saveTranscriptSnapshot(store, { ...deal, vouches: nextVouches }, 'vouched');
@@ -563,6 +682,9 @@ async function change(store, actor, body, shopMap) {
 export async function handleDeals(req, store) {
   try {
     const query = new URL(req.url).searchParams;
+    if (req.method === 'GET' && query.has('vouchImage')) {
+      return await readVouchImage(store, query.get('vouchImage') || '');
+    }
     if (req.method === 'GET' && query.get('vouches') === '1') {
       const all = await store.listJson(DEAL);
       return json({ vouches: all.flatMap((d) => d.vouches || []) });

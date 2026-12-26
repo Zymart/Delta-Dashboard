@@ -125,6 +125,10 @@ async function buildPublicBackground(store, targetId) {
             product: v.product,
             rating: v.rating,
             text: v.text,
+            ...(v.proofImage ? { proofImage: v.proofImage } : {}),
+            ...(v.buyerReview ? { buyerReview: v.buyerReview } : {}),
+            ...(v.sellerReview ? { sellerReview: v.sellerReview } : {}),
+            ...(v.dealAmount != null ? { dealAmount: v.dealAmount, currency: v.currency || 'PHP' } : {}),
             createdAt: v.createdAt,
           });
         }

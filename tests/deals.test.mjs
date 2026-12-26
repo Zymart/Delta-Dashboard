@@ -161,7 +161,14 @@ test('Mediated purchase protects payment and chat, authenticates both vouches an
     assert.doesNotMatch(JSON.stringify(await call(name)), /secret chat|private|unselected method/);
   }
   assert.deepEqual(await call(null, '?vouches=1'), { vouches: [] });
-  const vouch = { action: 'vouch', id, seller, midman, product: 'Spoof', author: 'Spoof' };
+  const vouch = {
+    action: 'vouch',
+    id,
+    seller: { ...seller, image: banner },
+    midman: { ...midman, image: banner },
+    product: 'Spoof',
+    author: 'Spoof',
+  };
   await call('Buyer', vouch, 403);
   await call('Buyer', { action: 'complete', id }, 403);
   await call('Seller', { action: 'complete', id }, 403);
@@ -186,11 +193,11 @@ test('Mediated purchase protects payment and chat, authenticates both vouches an
   assert.equal(afterBuyerVouch.sellerVouched, false);
   await call('Buyer', vouch, 403);
   await call('Staff', { action: 'close', id }, 403);
+  // With a midman, seller vouches ONLY the midman (no buyer vouch, no proof image allowed)
   const sellerVouch = {
     action: 'vouch',
     id,
-    buyer: { rating: 5, text: 'Fast payment' },
-    midman: { rating: 5, text: 'Smooth midman' },
+    midman: { rating: 5, text: 'Smooth midman', image: banner },
   };
   const afterSellerVouch = (await call('Seller', sellerVouch)).deal;
   assert.equal(afterSellerVouch.status, 'vouched');
@@ -199,18 +206,34 @@ test('Mediated purchase protects payment and chat, authenticates both vouches an
   await call('Buyer', message, 403);
   await call('Seller', { action: 'close', id }, 403);
   const { vouches } = await call(null, '?vouches=1');
-  assert.equal(vouches.length, 4);
+  // 1 seller vouch (from buyer, with proof image) + 1 combined midman vouch (buyer + seller merged, no spam!)
+  assert.equal(vouches.length, 2);
   assert.doesNotMatch(
     JSON.stringify(vouches),
     /Spoof|secret chat|private|acc_|discord_|@example|unselected method/,
   );
-  assert.equal(vouches.find((v) => v.type === 'seller').recipient, 'Seller');
-  assert.equal(vouches.find((v) => v.type === 'seller').recipientUsername, 'seller.test');
-  assert.equal(vouches.find((v) => v.type === 'buyer').recipient, 'Buyer');
-  assert.equal(vouches.find((v) => v.type === 'midman').recipientUsername, 'staff.test');
-  assert.equal(vouches.find((v) => v.type === 'seller').text, 'Delivered quickly');
-  assert.equal(vouches.find((v) => v.type === 'midman').recipient, 'Staff');
-  assert.equal(vouches.find((v) => v.type === 'midman').rating, 4);
+  const sellerEntry = vouches.find((v) => v.type === 'seller');
+  const midmanEntry = vouches.find((v) => v.type === 'midman');
+  assert.equal(vouches.find((v) => v.type === 'buyer'), undefined);
+  assert.equal(sellerEntry.recipient, 'Seller');
+  assert.equal(sellerEntry.recipientUsername, 'seller.test');
+  assert.equal(sellerEntry.text, 'Delivered quickly');
+  assert.ok(sellerEntry.proofImage?.startsWith('/api/deals?vouchImage='));
+  const imgRes = await handleDeals(new Request('https://example.test' + sellerEntry.proofImage), store);
+  assert.equal(imgRes.status, 200);
+  assert.equal(imgRes.headers.get('content-type'), 'image/png');
+  // Combined midman vouch has both buyerReview + sellerReview, averaged rating, and NO proofImage
+  assert.equal(midmanEntry.recipient, 'Staff');
+  assert.equal(midmanEntry.recipientUsername, 'staff.test');
+  assert.equal(midmanEntry.author, 'Buyer & Seller');
+  assert.equal(midmanEntry.rating, 4.5);
+  assert.equal(midmanEntry.proofImage, undefined);
+  assert.equal(midmanEntry.buyerReview.author, 'Buyer');
+  assert.equal(midmanEntry.buyerReview.rating, 4);
+  assert.equal(midmanEntry.buyerReview.text, 'Helpful');
+  assert.equal(midmanEntry.sellerReview.author, 'Seller');
+  assert.equal(midmanEntry.sellerReview.rating, 5);
+  assert.equal(midmanEntry.sellerReview.text, 'Smooth midman');
   await call('Staff', { action: 'close', id });
   for (const name of ['Buyer', 'Seller', 'Owner', 'Staff']) {
     const closed = (await call(name, detail(id))).deal;
@@ -221,6 +244,9 @@ test('Mediated purchase protects payment and chat, authenticates both vouches an
   }
   assert.doesNotMatch(JSON.stringify(await store.getJson(transaction(id))), /secret chat|private transfer/);
   assert.deepEqual((await call(null, '?vouches=1')).vouches, vouches);
+  // Public vouch proof image remains accessible after chat close
+  const imgAfterClose = await handleDeals(new Request('https://example.test' + sellerEntry.proofImage), store);
+  assert.equal(imgAfterClose.status, 200);
   await call('Buyer', message, 403);
 });
 
@@ -260,14 +286,14 @@ test('Direct purchase requires verification, gives the seller control and permit
   await call('Seller', { action: 'message', text: 'Test', id });
   await call('Seller', { action: 'complete', id });
   await call('Buyer', { action: 'vouch', id, seller, midman }, 400);
-  await call('Buyer', { action: 'vouch', id, seller });
+  await call('Buyer', { action: 'vouch', id, seller: { ...seller, image: banner } });
   await call('Seller', { action: 'close', id }, 403);
-  await call('Seller', { action: 'vouch', id, buyer: { rating: 5, text: 'Great buyer' } });
+  await call('Seller', { action: 'vouch', id, buyer: { rating: 5, text: 'Great buyer', image: banner } });
   await call('Seller', { action: 'close', id });
   const { vouches } = await call(null, '?vouches=1');
   assert.equal(vouches.length, 2);
-  assert.ok(vouches.some((v) => v.type === 'seller'));
-  assert.ok(vouches.some((v) => v.type === 'buyer'));
+  assert.ok(vouches.find((v) => v.type === 'seller')?.proofImage?.startsWith('/api/deals?vouchImage='));
+  assert.ok(vouches.find((v) => v.type === 'buyer')?.proofImage?.startsWith('/api/deals?vouchImage='));
   const { posts } = await call(null, '', 200, handleMarketplace);
   assert.equal(posts[0].stock, 1);
   assert.equal(posts[0].sales, undefined);
