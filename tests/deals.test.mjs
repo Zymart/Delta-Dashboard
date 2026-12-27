@@ -513,3 +513,69 @@ test('Retrying an interrupted completion after the stock write resumes without d
   assert.equal((await listing()).stock, 2);
   assert.deepEqual((await listing()).sales, [id]);
 });
+
+test('Transactions start In Queue (queued), Staff/Midman can set Ongoing, and webhook tokens stay strictly isolated per chat', async () => {
+  const prevSecret = process.env.BOT_BRIDGE_SECRET;
+  process.env.BOT_BRIDGE_SECRET = 'test-webhook-bridge-secret-12345';
+  try {
+    const { store, call, buy } = await setup();
+    await store.setJson('meta/global_config', {
+      extraOwnerDiscordIds: ['discord_Owner'],
+      liveRelayUrl: 'wss://relay-test.trycloudflare.com',
+      liveRelaySigner: 'bot',
+    });
+
+    const { deal: opened } = await call('Buyer', buy);
+    assert.equal(opened.stage, 'queued');
+    const claimed = (await call('Staff', { action: 'claim', id: opened.id })).deal;
+    assert.equal(claimed.status, 'active');
+    assert.equal(claimed.stage, 'queued');
+    assert.ok(claimed.actions.includes('ongoing'));
+    assert.equal(claimed.canManageWebhook, true);
+
+    // Buyer and Seller cannot mark Ongoing or markWebhook
+    await call('Buyer', { action: 'ongoing', id: opened.id }, 403);
+    await call('Seller', { action: 'ongoing', id: opened.id }, 403);
+    await call('Buyer', { action: 'markWebhook', id: opened.id, created: true }, 403);
+    await call('Seller', { action: 'markWebhook', id: opened.id, created: true }, 403);
+
+    // Midman/Staff sets Ongoing
+    const ongoingDeal = (await call('Staff', { action: 'ongoing', id: opened.id })).deal;
+    assert.equal(ongoingDeal.stage, 'ongoing');
+    assert.equal(ongoingDeal.ongoingBy, 'Staff');
+    assert.ok(!ongoingDeal.actions.includes('ongoing'));
+
+    // Webhook token is strictly scoped to THIS dealId and role-isolated
+    const staffGrant = await call('Staff', { action: 'webhookToken', id: opened.id });
+    assert.equal(staffGrant.ok, true);
+    assert.equal(staffGrant.dealId, opened.id);
+    assert.equal(staffGrant.canManage, true);
+    assert.equal(staffGrant.httpUrl, 'https://relay-test.trycloudflare.com');
+    assert.equal(staffGrant.wsUrl, 'wss://relay-test.trycloudflare.com');
+    assert.ok(staffGrant.token.startsWith('v1.'));
+
+    const buyerGrant = await call('Buyer', { action: 'webhookToken', id: opened.id });
+    assert.equal(buyerGrant.dealId, opened.id);
+    assert.equal(buyerGrant.canManage, false);
+
+    // Unrelated user & unclaimed Peer staff CANNOT get a webhook token for this deal!
+    await call('Other', { action: 'webhookToken', id: opened.id }, 404);
+    await call('Peer', { action: 'webhookToken', id: opened.id }, 404);
+
+    // Staff marks webhook created -> Buyer sees hasWebhook: true on THIS chat only
+    const marked = (await call('Staff', {
+      action: 'markWebhook',
+      id: opened.id,
+      created: true,
+      channelId: '1393817548998443109',
+    })).deal;
+    assert.equal(marked.hasWebhook, true);
+    assert.equal(marked.webhookChannelId, '1393817548998443109');
+    const buyerView = (await call('Buyer', detail(opened.id))).deal;
+    assert.equal(buyerView.hasWebhook, true);
+    assert.equal(buyerView.canManageWebhook, false);
+  } finally {
+    if (prevSecret === undefined) delete process.env.BOT_BRIDGE_SECRET;
+    else process.env.BOT_BRIDGE_SECRET = prevSecret;
+  }
+});

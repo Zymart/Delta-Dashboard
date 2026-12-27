@@ -1,5 +1,5 @@
 import { verifyClientKeystoreSignature, signServerResponse } from './crypto.mjs';
-import { signLiveToken } from './live-token.mjs';
+import { previewGrant, signLiveToken } from './live-token.mjs';
 import { getAccountById, getEffectiveOwnerDiscordIds } from './store.mjs';
 
 const BLOCKED_TAMPER_FLAGS = new Set([
@@ -330,7 +330,7 @@ export async function verifyLicenseActivation({
           liveDeviceToken: liveDeviceSigned.token,
           liveTokenExpiresAt: liveDeviceSigned.expiresAt,
         }
-      : {}),
+      : previewGrant(record)),
     ownerAppConfig: globalConfig
       ? {
           broadcastBanner: globalConfig.appBroadcastBanner || '',

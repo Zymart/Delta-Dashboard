@@ -5,6 +5,7 @@ import { getAccess, getStoreRole, hasOrderPermission, isTrustedStoreRole, isVeri
 import { getLicenseStore } from './lib/store.mjs';
 import { getPublicProfileMap } from './profile.mjs';
 import { addressedTo, chatTargets, latestAttention, resolveMentions } from './lib/chat.mjs';
+import { signDealWebhookToken } from './lib/live-token.mjs';
 
 const POST = 'marketplace/catalog/posts/';
 const SHOP = 'marketplace/catalog/stores/';
@@ -190,11 +191,29 @@ async function readTranscript(store, actor, dealId, preview, shopMap) {
   });
 }
 
+function canManageDealWebhook(deal, actor, role) {
+  if (!deal || !actor || !role) return false;
+  if (['closed', 'cancelled'].includes(deal.status)) return false;
+  return Boolean(
+    role === 'midman' ||
+      role === 'owner' ||
+      role === 'staff' ||
+      actor.isSupportOrAbove,
+  );
+}
+
 // Never trust roles, participants, payment details, prices or review recipients from a client.
-function allowed(deal, role) {
+function allowed(deal, role, actor = null) {
+  const canSetOngoing = Boolean(
+    deal.status === 'active' &&
+      deal.stage !== 'ongoing' &&
+      (role === 'midman' || role === 'owner' || role === 'staff' || actor?.isSupportOrAbove),
+  );
   if (deal.kind === 'store_order') {
     const moderator = role === 'owner' || role === 'staff';
-    if (deal.status === 'active') return moderator ? ['message', 'close'] : ['message'];
+    if (deal.status === 'active') {
+      return moderator ? ['message', ...(canSetOngoing ? ['ongoing'] : []), 'close'] : ['message'];
+    }
     return [];
   }
   const moderator = role === 'midman' || role === 'owner' || (!deal.mediated && role === 'seller');
@@ -202,7 +221,9 @@ function allowed(deal, role) {
     case 'waiting':
       return role === 'staff' ? ['claim'] : role === 'owner' ? ['claim', 'cancel'] : ['cancel'];
     case 'active':
-      return moderator ? ['message', 'complete', 'cancel'] : ['message'];
+      return moderator
+        ? ['message', ...(canSetOngoing ? ['ongoing'] : []), 'complete', 'cancel']
+        : ['message', ...(canSetOngoing ? ['ongoing'] : [])];
     case 'settling':
       return moderator ? ['complete'] : [];
     case 'completed': {
@@ -237,6 +258,11 @@ function present(deal, actor, detail = false, profileMap = null, shopMap = null)
     createdAt,
     updatedAt,
     status: status === 'settling' ? 'active' : status,
+    stage: deal.stage === 'ongoing' ? 'ongoing' : 'queued',
+    ...(deal.ongoingBy?.name ? { ongoingBy: deal.ongoingBy.name } : {}),
+    hasWebhook: Boolean(deal.hasWebhook),
+    ...(deal.webhookChannelId ? { webhookChannelId: deal.webhookChannelId } : {}),
+    canManageWebhook: canManageDealWebhook(deal, actor, role),
     buyer: buyerProf?.nickname || deal.buyer.name,
     buyerId: deal.buyer.id,
     ...(buyerProf?.avatar ? { buyerAvatar: buyerProf.avatar } : {}),
@@ -258,7 +284,7 @@ function present(deal, actor, detail = false, profileMap = null, shopMap = null)
     hasTranscript: Boolean(deal.hasTranscript),
     canDownloadTranscript: Boolean(deal.hasTranscript) && canViewTranscript(deal, actor, shopMap),
     role,
-    actions: allowed(deal, role),
+    actions: allowed(deal, role, actor),
     ...(deal.kind ? { kind: deal.kind } : {}),
     ...(deal.orderId ? { orderId: deal.orderId } : {}),
     ...(deal.currency ? { currency: deal.currency } : {}),
@@ -352,6 +378,7 @@ async function buy(store, actor, body) {
     mediated: effectiveMidman,
     midman: null,
     status: effectiveMidman ? 'waiting' : 'active',
+    stage: 'queued',
     buyerVouched: false,
     sellerVouched: false,
     createdAt,
@@ -578,12 +605,32 @@ async function change(store, actor, body, shopMap) {
     const deal = await store.getJson(key);
     const role = deal && roleOf(deal, actor, shopMap);
     if (!role) throw new DealError('Transaction unavailable.', 404);
-    if (!allowed(deal, role).includes(body.action)) throw new DealError('This action is unavailable.', 403);
+    if (body.action === 'markWebhook') {
+      if (!canManageDealWebhook(deal, actor, role)) {
+        throw new DealError('Only Staff, Midman, or Owner can configure transaction webhooks.', 403);
+      }
+      const created = body.created !== false;
+      const cleanChannelId = typeof body.channelId === 'string' && /^\d{6,25}$/.test(body.channelId.trim())
+        ? body.channelId.trim()
+        : deal.webhookChannelId || '';
+      return update(store, deal, {
+        hasWebhook: created,
+        ...(cleanChannelId ? { webhookChannelId: cleanChannelId } : {}),
+      });
+    }
+    if (!allowed(deal, role, actor).includes(body.action)) throw new DealError('This action is unavailable.', 403);
     switch (body.action) {
       case 'claim':
         return update(store, deal, {
           status: 'active',
+          stage: deal.stage || 'queued',
           midman: { id: actor.id, name: actor.name, username: actor.username },
+        });
+      case 'ongoing':
+        return update(store, deal, {
+          stage: 'ongoing',
+          ongoingAt: now(),
+          ongoingBy: { id: actor.id, name: actor.name, role },
         });
       case 'cancel':
       case 'close': {
@@ -768,6 +815,39 @@ export async function handleDeals(req, store) {
       throw new DealError('Under maintenance.', 503);
     const body = await req.json().catch(() => null);
     if (!body || typeof body.action !== 'string') throw new DealError('Invalid action.');
+    if (body.action === 'webhookToken') {
+      const dealId = requireId(body.id);
+      const deal = await store.getJson(DEAL + dealId);
+      const role = deal && roleOf(deal, actor, shopMap);
+      if (!role) throw new DealError('Transaction unavailable.', 404);
+      const canManage = canManageDealWebhook(deal, actor, role);
+      const rawConfig = (await store.getJson('meta/global_config')) || {};
+      const relayWss = String(rawConfig.liveRelayUrl || '').trim().replace(/\/+$/, '');
+      if (!relayWss || !/^wss?:\/\//i.test(relayWss)) {
+        throw new DealError('Discord bot webhook relay is offline. Make sure Relife Bot is running.', 503);
+      }
+      const signed = signDealWebhookToken({
+        dealId: deal.id,
+        accountId: actor.id,
+        canManage,
+        dealName: deal.name,
+        signer: rawConfig.liveRelaySigner,
+        ttlSec: 3600,
+      });
+      if (!signed) {
+        throw new DealError('Webhook relay credentials are not configured on the server.', 503);
+      }
+      const relayHttp = relayWss.replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://');
+      return json({
+        ok: true,
+        dealId: deal.id,
+        canManage,
+        token: signed.token,
+        expiresAt: signed.expiresAt,
+        wsUrl: relayWss,
+        httpUrl: relayHttp,
+      });
+    }
     const [updatedDeal, profileMap] = await Promise.all([
       change(store, actor, body, shopMap),
       getPublicProfileMap(store),

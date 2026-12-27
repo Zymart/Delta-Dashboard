@@ -17,12 +17,13 @@ function frame(name = pkg) {
   return data.buffer;
 }
 
-async function setup(t, authorize = async () => grant) {
+async function setup(t, authorize = async () => grant, exchange) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 1000000 });
   const sockets = [];
   const states = [];
   const viewer = startLiveViewer({
     authorize,
+    exchange,
     onChange: (value) => states.push(value),
     openSocket: (url) => {
       const ws = {
@@ -111,6 +112,53 @@ test('network errors and session expiry fetch fresh grants and ignore stale sock
   assert.equal(state().phase, 'error');
 });
 
+test('HTTPS previews request only one frame at a time and release the watch when hidden', async (t) => {
+  const calls = [];
+  const packet = Buffer.from(frame()).toString('base64');
+  let delay;
+  const { viewer, sockets, state, tick } = await setup(t, async () => ({ ok: true, transport: 'https' }), async (body) => {
+    calls.push(body);
+    if (calls.length === 1) return { ok: true, online: false, clones: [] };
+    if (calls.length === 2) return { ok: true, online: true, clones, seq: '1', packet };
+    if (body.action === 'watch') return new Promise((resolve) => { delay = resolve; });
+    return { ok: true };
+  });
+  assert.equal(state().phase, 'waiting');
+  assert.equal(sockets.length, 0);
+  assert.match(calls[0].id, /^[a-f0-9]{32}$/);
+  await tick(2000);
+  assert.equal(state().phase, 'live');
+  assert.equal(state().tiles[1].image.type, 'image/jpeg');
+  viewer.focus(pkg);
+  await tick(2000);
+  assert.equal(calls[2].focusPkg, pkg);
+  assert.equal(calls[2].lastSeq, '1');
+  await tick(5000);
+  assert.equal(calls.length, 3);
+  viewer.pause();
+  assert.deepEqual(calls.at(-1), { action: 'close', id: calls[0].id });
+  delay({ ok: true, online: true, clones, seq: '2', packet });
+  await tick(15000);
+  assert.equal(calls.length, 4);
+  assert.equal(state().phase, 'paused');
+  assert.equal(state().tiles.length, 0);
+});
+
+test('HTTPS retries keep the same lease, but a competing viewer response stops polling', async (t) => {
+  const calls = [];
+  const { tick, state } = await setup(t, async () => ({ ok: true, transport: 'https' }), async (body) => {
+    calls.push(body);
+    if (calls.length === 1) throw new Error('Offline');
+    if (body.action === 'watch') throw Object.assign(new Error('Already watching'), { status: 409 });
+    return { ok: true };
+  });
+  await tick(1000);
+  await tick(60000);
+  assert.equal(state().error, 'Already watching');
+  assert.deepEqual(calls.map((c) => c.action), ['watch', 'watch', 'close']);
+  assert.equal(new Set(calls.map((c) => c.id)).size, 1);
+});
+
 test('authorization failures stop immediately and transport retries are bounded', async (t) => {
   const { sockets, tick, state } = await setup(t, async () => {
     throw Object.assign(new Error('Access denied'), { status: 403 });
@@ -163,7 +211,7 @@ test('relay health exposes only availability and sends no grants, cookies or cus
     assert.equal(opts.headers, undefined);
     return Response.json({ ok: true, service: 'relife-live-relay' });
   });
-  assert.equal(await previewHealth({}), 'unconfigured');
+  assert.equal(await previewHealth({}), 'https');
   assert.equal(await previewHealth({ liveRelayUrl: 'wss://private.example' }), 'configured');
   assert.equal(await previewHealth({ liveRelayUrl: 'wss://x.trycloudflare.com/secret' }), 'configured');
   const config = { liveRelayUrl: 'wss://example-replaceable.trycloudflare.com' };

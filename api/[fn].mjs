@@ -9,6 +9,7 @@ import clientEvents from '../netlify/functions/client-events.mjs';
 import deals from '../netlify/functions/deals.mjs';
 import config from '../netlify/functions/config.mjs';
 import giveaways from '../netlify/functions/giveaways.mjs';
+import livePreview from '../netlify/functions/live-preview.mjs';
 import marketplace from '../netlify/functions/marketplace.mjs';
 import me from '../netlify/functions/me.mjs';
 import orders from '../netlify/functions/orders.mjs';
@@ -30,6 +31,7 @@ const ROUTES = {
   config,
   deals,
   giveaways,
+  'live-preview': livePreview,
   marketplace,
   me,
   orders,

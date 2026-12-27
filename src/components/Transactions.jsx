@@ -14,17 +14,20 @@ import {
   LockKeyhole,
   MessagesSquare,
   Paperclip,
+  PlayCircle,
   RefreshCw,
   Reply,
   Search,
   Send,
   ShieldCheck,
   Star,
+  Webhook,
   X,
   XCircle,
 } from 'lucide-react';
 import { request } from '../lib/api';
 import { compressImageFile, currencySymbol } from '../lib/imageUtils';
+import DealWebhookPanel, { closeDedicatedDealWebhook, createDedicatedDealWebhook } from './DealWebhookPanel';
 import Dialog from './Dialog';
 import { CheckBackgroundButton, ProfileAvatar, ProfileTrigger } from './UserProfileBadge';
 import { Review } from './Vouches';
@@ -42,8 +45,10 @@ const when = new Intl.DateTimeFormat('en', {
   minute: '2-digit',
 });
 const labels = {
-  waiting: 'Waiting for midman',
-  active: 'In progress',
+  waiting: 'In Queue',
+  queued: 'In Queue',
+  ongoing: 'Ongoing',
+  active: 'In Queue',
   completed: 'Awaiting feedback',
   vouched: 'Vouched',
   closed: 'Closed',
@@ -51,6 +56,11 @@ const labels = {
 };
 const actions = {
   claim: ['Claim transaction', ShieldCheck],
+  ongoing: [
+    'Ongoing',
+    PlayCircle,
+    'Mark this transaction as Ongoing so the buyer knows work has started.',
+  ],
   complete: [
     'Done Transaction',
     CheckCircle2,
@@ -69,10 +79,16 @@ const actions = {
   ],
 };
 
-function Status({ status }) {
+function effectiveStatusKey(status, stage) {
+  if (status === 'active') return stage === 'ongoing' ? 'ongoing' : 'queued';
+  return status;
+}
+
+function Status({ status, stage }) {
+  const key = effectiveStatusKey(status, stage);
   return (
-    <span className="deal-status" data-status={status}>
-      {labels[status] || status}
+    <span className="deal-status" data-status={key}>
+      {labels[key] || status}
     </span>
   );
 }
@@ -213,7 +229,7 @@ function TransactionList({ deals, onSelect, refresh }) {
                             {when.format(new Date(d.updatedAt))}
                           </time>
                         </span>
-                        <Status status={d.status} />
+                        <Status status={d.status} stage={d.stage} />
                         {!claimable && <ChevronRight className="muted" size={16} />}
                       </button>
                       {claimable && (
@@ -703,7 +719,18 @@ const MessageThread = memo(function MessageThread({ messages, canMessage, onRepl
   });
 });
 
-function Conversation({ deal, busy, submit }) {
+function Conversation({
+  deal,
+  busy,
+  submit,
+  activeTab,
+  onTabChange,
+  showWebhookTab,
+  webhookUnread,
+  onDealUpdated,
+  onWebhookMessage,
+  initialWebhookUrl,
+}) {
   const [draft, setDraft] = useState('');
   const [replyId, setReplyId] = useState('');
   const [mention, setMention] = useState(null);
@@ -914,10 +941,36 @@ function Conversation({ deal, busy, submit }) {
 
   return (
     <section className="deal-conversation relife-card">
-      <h2>
-        <LockKeyhole size={15} />
-        Private chat
-        {canMessage && targets.length > 0 && (
+      <div className="deal-conv-header">
+        <div className="deal-conv-tabs" role="tablist" aria-label="Transaction communication tabs">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'chat'}
+            className={'deal-conv-tab' + (activeTab === 'chat' ? ' active' : '')}
+            onClick={() => onTabChange('chat')}
+          >
+            <LockKeyhole size={14} />
+            <span>Private chat</span>
+          </button>
+          {showWebhookTab && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'webhook'}
+              className={'deal-conv-tab' + (activeTab === 'webhook' ? ' active' : '')}
+              onClick={() => onTabChange('webhook')}
+            >
+              <Webhook size={14} />
+              <span>Webhook</span>
+              {deal.hasWebhook && <span className="deal-webhook-dot" aria-hidden="true" />}
+              {webhookUnread > 0 && activeTab !== 'webhook' && (
+                <span className="deal-webhook-badge">{webhookUnread}</span>
+              )}
+            </button>
+          )}
+        </div>
+        {activeTab === 'chat' && canMessage && targets.length > 0 && (
           <button
             type="button"
             className="deal-mention-trigger"
@@ -929,7 +982,16 @@ function Conversation({ deal, busy, submit }) {
             <AtSign size={15} /> Mention
           </button>
         )}
-      </h2>
+      </div>
+      {activeTab === 'webhook' && showWebhookTab ? (
+        <DealWebhookPanel
+          deal={deal}
+          onDealUpdated={onDealUpdated}
+          onNewMessage={onWebhookMessage}
+          initialWebhookUrl={initialWebhookUrl}
+        />
+      ) : (
+        <>
       <div
         className="deal-log"
         ref={log}
@@ -1067,6 +1129,8 @@ function Conversation({ deal, busy, submit }) {
           </button>
         </form>
       )}
+        </>
+      )}
     </section>
   );
 }
@@ -1150,9 +1214,13 @@ function Transaction({ id, onSelect, refresh }) {
   const [loadError, setLoadError] = useState('');
   const [modal, open] = useState('');
   const [expanded, setExpanded] = useState(false);
+  const [chatTab, setChatTab] = useState('chat');
+  const [webhookUnread, setWebhookUnread] = useState(0);
+  const [createdWebhookUrl, setCreatedWebhookUrl] = useState('');
   const reading = useRef(null);
   const ended = !!deal && ['closed', 'cancelled'].includes(deal.status);
   const chatArchived = !!deal && ['vouched', 'closed', 'cancelled'].includes(deal.status);
+  const showWebhookTab = !!deal && (deal.hasWebhook || deal.canManageWebhook);
 
   const load = useCallback(async () => {
     if (reading.current) return;
@@ -1209,6 +1277,9 @@ function Transaction({ id, onSelect, refresh }) {
       setLoadError('');
       dismiss();
       if (action !== 'message') refresh();
+      if (['complete', 'cancel', 'close'].includes(action) && deal?.hasWebhook) {
+        closeDedicatedDealWebhook(id);
+      }
       return true;
     } catch (err) {
       setError(err.message);
@@ -1218,9 +1289,26 @@ function Transaction({ id, onSelect, refresh }) {
     }
   }
 
+  async function handleCreateWebhook() {
+    if (pending) return;
+    setPending('webhook');
+    setError('');
+    try {
+      const res = await createDedicatedDealWebhook(id);
+      if (res.deal) setDeal(res.deal);
+      if (res.webhook?.webhookUrl) setCreatedWebhookUrl(res.webhook.webhookUrl);
+      setChatTab('webhook');
+      refresh();
+    } catch (err) {
+      setError(err.message || 'Could not create webhook.');
+    } finally {
+      setPending('');
+    }
+  }
+
   function submit(action, payload) {
     setError('');
-    if (action === 'message' || action === 'claim') return send(action, payload);
+    if (action === 'message' || action === 'claim' || action === 'ongoing') return send(action, payload);
     open(action);
   }
 
@@ -1237,7 +1325,7 @@ function Transaction({ id, onSelect, refresh }) {
           <ArrowLeft size={16} />
           Transactions
         </button>
-        {deal && <Status status={deal.status} />}
+        {deal && <Status status={deal.status} stage={deal.stage} />}
       </div>
       {loadError && (
         <p role="alert" className="notice error">
@@ -1330,7 +1418,7 @@ function Transaction({ id, onSelect, refresh }) {
                     : 'Waiting for the ' + (deal.midman ? 'midman' : 'seller') + ' to close this transaction.'}
                 </p>
               )}
-              {buttons.length > 0 && (
+              {(buttons.length > 0 || (deal.canManageWebhook && !deal.hasWebhook && !ended)) && (
                 <div className="deal-actions">
                   {buttons.map((action) => {
                     const [label, Icon] = actions[action];
@@ -1340,7 +1428,13 @@ function Transaction({ id, onSelect, refresh }) {
                         type="button"
                         aria-label={action === 'vouch' ? undefined : label}
                         disabled={!!pending}
-                        className={action === 'cancel' ? 'btn error' : 'btn primary'}
+                        className={
+                          action === 'cancel'
+                            ? 'btn error'
+                            : action === 'ongoing'
+                              ? 'btn !border-cyan-400/40 !bg-cyan-500/20 !text-cyan-100 hover:!bg-cyan-500/30'
+                              : 'btn primary'
+                        }
                         onClick={() => submit(action)}
                       >
                         <Icon size={16} />
@@ -1350,6 +1444,8 @@ function Transaction({ id, onSelect, refresh }) {
                           ) : (
                             'Leave a vouch'
                           )
+                        ) : action === 'ongoing' ? (
+                          pending === 'ongoing' ? 'Updating…' : 'Ongoing'
                         ) : buttons.length > 1 ? (
                           <span>
                             {label.split(' ')[0]}
@@ -1361,13 +1457,40 @@ function Transaction({ id, onSelect, refresh }) {
                       </button>
                     );
                   })}
+                  {deal.canManageWebhook && !deal.hasWebhook && !ended && (
+                    <button
+                      type="button"
+                      disabled={!!pending}
+                      className="btn !border-indigo-400/40 !bg-indigo-500/20 !text-indigo-100 hover:!bg-indigo-500/30"
+                      onClick={handleCreateWebhook}
+                    >
+                      <Webhook size={16} />
+                      {pending === 'webhook' ? 'Creating…' : 'Create Webhook'}
+                    </button>
+                  )}
                 </div>
               )}
             </aside>
             {chatArchived ? (
               <TranscriptBox deal={deal} />
             ) : (
-              <Conversation deal={deal} busy={!!pending} submit={submit} />
+              <Conversation
+                deal={deal}
+                busy={!!pending}
+                submit={submit}
+                activeTab={chatTab}
+                onTabChange={(nextTab) => {
+                  setChatTab(nextTab);
+                  if (nextTab === 'webhook') setWebhookUnread(0);
+                }}
+                showWebhookTab={showWebhookTab}
+                webhookUnread={webhookUnread}
+                onDealUpdated={(updated) => updated && setDeal(updated)}
+                onWebhookMessage={() => {
+                  setWebhookUnread((c) => (chatTab === 'webhook' ? 0 : c + 1));
+                }}
+                initialWebhookUrl={createdWebhookUrl}
+              />
             )}
           </div>
           {!!deal.vouches?.length && (

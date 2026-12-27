@@ -36,10 +36,14 @@ export default function DeviceLivePreview({ licenseKey, deviceLabel, onClose }) 
   useEffect(() => {
     const live = startLiveViewer({
       authorize: (signal) => request('me', { action: 'getLiveWatchToken', key: licenseKey }, signal),
+      exchange: (body, signal) => request('live-preview', { ...body, key: licenseKey }, signal),
       onChange: setView,
     });
+    const pauseWhenHidden = () => { if (document.hidden) live.pause(); };
+    document.addEventListener('visibilitychange', pauseWhenHidden);
     viewer.current = live;
     return () => {
+      document.removeEventListener('visibilitychange', pauseWhenHidden);
       live.close();
       viewer.current = null;
     };
@@ -94,7 +98,7 @@ export default function DeviceLivePreview({ licenseKey, deviceLabel, onClose }) 
       {phase === 'error' || phase === 'paused' ? (
         <div className="grid justify-items-center gap-3 rounded-xl bg-black/30 px-3 py-6 text-center text-xs">
           {phase === 'error' && <WifiOff size={22} className="text-rose-300" />}
-          <p>{error || 'Preview paused after five minutes of inactivity.'}</p>
+          <p>{error || 'Preview paused while you were away.'}</p>
           <button type="button" className="btn primary !min-h-9 text-xs" onClick={reconnect}>
             {phase === 'paused' ? 'Resume preview' : 'Reconnect'}
           </button>
@@ -105,7 +109,7 @@ export default function DeviceLivePreview({ licenseKey, deviceLabel, onClose }) 
           <p>{phase === 'connected'
             ? 'Device connected. Open a Roblox clone in the Cloner’s Live Dashboard to see it here.'
             : phase === 'waiting'
-              ? 'Open the updated ReLife Cloner on the phone linked to this key.'
+              ? 'Turn on Web preview in the updated Cloner’s Live Dashboard on your linked phone.'
               : phase === 'retrying'
                 ? error
                 : 'Connecting to your private preview…'}</p>

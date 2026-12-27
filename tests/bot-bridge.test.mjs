@@ -321,7 +321,8 @@ test('Both Live endpoints sign with the registered relay credential across confi
     checkToken(viewer.data.token, 'viewer', credential);
     if (signer === 'admin') {
       delete process.env.ADMIN_API_SECRET;
-      assert.equal((await callMeAs('acc_buyer', watch)).status, 503);
+      assert.deepEqual((await callMeAs('acc_buyer', watch)).data,
+        { ok: true, transport: 'https', deviceLabel: 'Android Device' });
       process.env.ADMIN_API_SECRET = admin;
     }
   }

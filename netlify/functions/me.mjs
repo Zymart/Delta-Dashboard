@@ -10,7 +10,7 @@ import { json, resolveVerifiedSession } from './lib/http.mjs';
 import { isMailerConfigured } from './lib/mailer.mjs';
 import { getAccess, isVerifiedSeller, publicConfig } from './lib/roles.mjs';
 import { storeIdFor } from './lib/identity.mjs';
-import { signLiveToken } from './lib/live-token.mjs';
+import { ownsPreview, signLiveToken } from './lib/live-token.mjs';
 import { ensureUserReferral } from './referrals.mjs';
 
 export default (req) => handleMe(req, getLicenseStore());
@@ -165,7 +165,7 @@ export async function handleMe(req, store) {
       const code = String(body.key || '').trim().toUpperCase().replace(/\s+/g, '');
       // STRICT 1-to-1 ownership check: ONLY the owner of THIS dedicated key can watch THIS device!
       const owned = rawKeys.find((k) => k && k.key === code);
-      if (!owned) {
+      if (!ownsPreview(owned, session)) {
         return json({ error: 'This device key does not belong to your account.' }, 403);
       }
       if (owned.status !== 'active') {
@@ -178,13 +178,7 @@ export async function handleMe(req, store) {
         return json({ error: 'Link your cloud phone to this key first before watching live.' }, 400);
       }
       const relayUrl = String(rawConfig.liveRelayUrl || '').trim();
-      if (!relayUrl) {
-        return json(
-          { error: 'Live preview relay is starting up on the bot server. Please try again in a moment.' },
-          503,
-        );
-      }
-      const signed = signLiveToken({
+      const signed = relayUrl && signLiveToken({
         role: 'viewer',
         signer: rawConfig.liveRelaySigner,
         key: owned.key,
@@ -192,7 +186,7 @@ export async function handleMe(req, store) {
         ttlSec: 900, // 15-minute strict single-key session
       });
       if (!signed) {
-        return json({ error: 'Live relay secret is not configured on the server.' }, 503);
+        return json({ ok: true, transport: 'https', deviceLabel: owned.hwidBinding.deviceLabel || 'Cloud Phone' });
       }
       return json({
         ok: true,

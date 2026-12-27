@@ -52,14 +52,18 @@ export function getLicenseStore() {
     };
     return {
       // Compare and write inside Redis. Claims and stock changes cannot race across functions.
-      async compareJson(key, expected, value) {
-        if (expected === null) return (await run(['SET', prefix + key, JSON.stringify(value), 'NX'])) === 'OK';
+      async compareJson(key, expected, value, ttlSeconds = 0) {
+        if (expected === null) {
+          const expiry = ttlSeconds > 0 ? ['EX', ttlSeconds] : [];
+          return (await run(['SET', prefix + key, JSON.stringify(value), 'NX', ...expiry])) === 'OK';
+        }
         const script = `
           if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
           if ARGV[2] == 'null' then redis.call('DEL', KEYS[1])
+          elseif tonumber(ARGV[3]) > 0 then redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
           else redis.call('SET', KEYS[1], ARGV[2]) end
           return 1`;
-        return Number(await run(['EVAL', script, 1, prefix + key, JSON.stringify(expected), JSON.stringify(value)])) === 1;
+        return Number(await run(['EVAL', script, 1, prefix + key, JSON.stringify(expected), JSON.stringify(value), ttlSeconds])) === 1;
       },
       async listJson(path) {
         const pattern = (prefix + path).replace(/[\\*?[\]]/g, '\\$&') + '*';

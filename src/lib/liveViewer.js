@@ -47,12 +47,13 @@ export function viewerUrl(relayUrl, token) {
 
 // Each instance belongs to one mounted key. Every retry gets a new grant and
 // endpoint because the bot's tunnel can change while the viewer is open.
-export function startLiveViewer({ authorize, onChange, openSocket = (url) => new WebSocket(url) }) {
+export function startLiveViewer({ authorize, onChange, exchange, openSocket = (url) => new WebSocket(url) }) {
   let phase = 'authorizing';
   let deviceLabel = '';
   let focusPkg = '';
   let tiles = new Map();
   let current;
+  let watchId;
   let next;
   let stopped = false;
   let retries = 0;
@@ -65,6 +66,13 @@ export function startLiveViewer({ authorize, onChange, openSocket = (url) => new
       phase, error, deviceLabel, focusPkg,
       tiles: [...tiles.values()].sort((a, b) => (a.slot || 99) - (b.slot || 99)),
     });
+  }
+
+  function releaseWatch() {
+    if (!watchId) return;
+    // The server also expires abandoned tabs without a close message.
+    exchange({ action: 'close', id: watchId }).catch(() => {});
+    watchId = null;
   }
 
   function release() {
@@ -87,6 +95,7 @@ export function startLiveViewer({ authorize, onChange, openSocket = (url) => new
     stopped = true;
     clearInterval(check);
     release();
+    releaseWatch();
     if (state) publish(state, message);
   }
 
@@ -117,6 +126,11 @@ export function startLiveViewer({ authorize, onChange, openSocket = (url) => new
     }
     let msg;
     try { msg = JSON.parse(data); } catch { return; }
+    receiveStatus(attempt, msg);
+  }
+
+  function receiveStatus(attempt, msg) {
+    const now = Date.now();
     if (!['status', 'clones', 'pong'].includes(msg?.type)) return;
     attempt.lastMessage = now;
     if (msg.online === false) {
@@ -146,6 +160,33 @@ export function startLiveViewer({ authorize, onChange, openSocket = (url) => new
     publish([...tiles.values()].some((tile) => tile.image) ? 'live' : 'connected');
   }
 
+  // The same-origin fallback requests one recent frame per round trip. Never
+  // overlap requests or continue polling after the viewer has closed.
+  async function poll(attempt) {
+    if (current !== attempt) return;
+    try {
+      const result = await exchange({
+        action: 'watch', id: attempt.id, focusPkg, lastSeq: attempt.lastSeq,
+      }, attempt.abort.signal);
+      if (current !== attempt) return;
+      if (!result?.ok) return finish('error', 'Sign in again to view this device.');
+      receiveStatus(attempt, { type: 'clones', online: result.online === true, clones: result.clones || [] });
+      if (result.online && result.packet && result.seq !== attempt.lastSeq) {
+        if (typeof result.packet !== 'string' || result.packet.length > 175000) throw new Error('Invalid frame');
+        const bytes = atob(result.packet);
+        const buffer = new Uint8Array(bytes.length);
+        for (let i = 0; i < bytes.length; i++) buffer[i] = bytes.charCodeAt(i);
+        receive(attempt, buffer.buffer);
+        attempt.lastSeq = result.seq;
+      }
+      next = setTimeout(() => poll(attempt), 2000);
+    } catch (error) {
+      if (current !== attempt) return;
+      if (error?.status && error.status < 500) return finish('error', error.message);
+      retry('Could not refresh the game preview.');
+    }
+  }
+
   async function connect() {
     if (stopped) return;
     const attempt = { abort: new AbortController(), started: Date.now(), lastMessage: 0, lastFrame: 0 };
@@ -155,9 +196,19 @@ export function startLiveViewer({ authorize, onChange, openSocket = (url) => new
       const auth = await authorize(attempt.abort.signal);
       if (current !== attempt) return;
       if (auth?.authenticated === false) return finish('error', 'Sign in again to view this device.');
-      if (!auth?.ok || !auth.relayUrl || !auth.token) return finish('error', 'Live preview is unavailable.');
+      if (!auth?.ok) return finish('error', 'Live preview is unavailable.');
       deviceLabel = auth.deviceLabel || '';
       publish('connecting');
+      if (auth.transport === 'https' && exchange) {
+        if (!watchId) {
+          const bytes = crypto.getRandomValues(new Uint8Array(16));
+          watchId = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+        }
+        attempt.id = watchId;
+        return poll(attempt);
+      }
+      releaseWatch();
+      if (!auth.relayUrl || !auth.token) return finish('error', 'Live preview is unavailable.');
       const ws = openSocket(viewerUrl(auth.relayUrl, auth.token));
       attempt.socket = ws;
       ws.binaryType = 'arraybuffer';
@@ -193,7 +244,7 @@ export function startLiveViewer({ authorize, onChange, openSocket = (url) => new
     if (attempt.lastFrame && now - attempt.lastFrame > FRAME_TIMEOUT_MS) {
       return retry('No game frames arrived. Open a clone in the Cloner’s Live Dashboard.');
     }
-    if (now - attempt.lastPing >= 18000) {
+    if (attempt.socket && now - attempt.lastPing >= 18000) {
       attempt.lastPing = now;
       send({ cmd: 'ping' });
     }
@@ -201,6 +252,7 @@ export function startLiveViewer({ authorize, onChange, openSocket = (url) => new
   next = setTimeout(connect, 0);
   return {
     close: () => finish(),
+    pause: () => { if (!stopped) finish('paused'); },
     activity: () => { lastActivity = Date.now(); },
     focus(pkg) {
       if (stopped || !current || (pkg && !tiles.has(pkg))) return;

@@ -272,6 +272,7 @@ export async function handleOrders(req, store) {
           mediated: false,
           midman: null,
           status: 'active',
+          stage: 'queued',
           createdAt: nowIso,
           updatedAt: nowIso,
           messages: [

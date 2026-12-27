@@ -9,7 +9,7 @@ let health;
 // Service health only. Never expose the relay address, clients, grants or rooms.
 export async function previewHealth(config) {
   const url = config.liveRelayUrl;
-  if (!url || !getLiveRelaySecret(config.liveRelaySigner)) return 'unconfigured';
+  if (!url || !getLiveRelaySecret(config.liveRelaySigner)) return 'https';
   // Only probe a bot-registered Quick Tunnel. No request-supplied addresses,
   // customer domains, redirects, session cookies or tokens.
   const match = /^wss:\/\/([a-z0-9-]{1,63}\.trycloudflare\.com)$/i.exec(url);
